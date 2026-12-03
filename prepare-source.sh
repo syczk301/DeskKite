@@ -9,7 +9,10 @@ git -C "$dest" init -q
 git -C "$dest" fetch -q --depth=1 https://github.com/rustdesk/rustdesk.git "$revision"
 git -C "$dest" checkout -q --detach "$revision"
 git -C "$dest" submodule update --init --depth=1 --recursive
-ditto "$project/deskkite" "$dest"
+cp -R "$project/deskkite/." "$dest/"
+if [[ "$(uname -s)" != Darwin ]]; then
+    exit 0
+fi
 
 archive="$(mktemp -t deskkite-sparkle)"
 trap 'rm -f "$archive"' EXIT

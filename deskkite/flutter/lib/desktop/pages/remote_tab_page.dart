@@ -1,5 +1,7 @@
 import 'dart:convert';
+import '../widgets/deskkite_windows_session_style.dart';
 import '../widgets/deskkite_monitor_strip.dart';
+import '../widgets/deskkite_link_status.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -115,6 +117,9 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
   @override
   void initState() {
     super.initState();
+    if (isMacOS && appName == 'DeskKite') {
+      unawaited(kMacOSPermChannel.invokeMethod<void>('configureDeskKiteRemoteTitlebar'));
+    }
 
     if (!_isScreenRectSet) {
       Future.delayed(Duration.zero, () {
@@ -158,7 +163,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
             return Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                icon,
+                if (appName != 'DeskKite') icon,
                 label,
               ],
             );
@@ -185,16 +190,19 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
             final tab = Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                icon,
+                if (appName == 'DeskKite') label else icon,
                 Tooltip(
                   message: '$msgConn\n$msgFingerprint',
-                  child: SvgPicture.asset(
-                    'assets/${connectionType.secure.value}${connectionType.direct.value}.svg',
-                    width: themeConf.iconSize,
-                    height: themeConf.iconSize,
-                  ).paddingOnly(right: 5),
+                  child: appName == 'DeskKite'
+                      ? Padding(padding: const EdgeInsets.only(left: 8),
+                          child: DeskKiteSecurityBadge(secure: secure, direct: direct))
+                      : SvgPicture.asset(
+                          'assets/${connectionType.secure.value}${connectionType.direct.value}.svg',
+                          width: themeConf.iconSize,
+                          height: themeConf.iconSize,
+                        ).paddingOnly(right: 5),
                 ),
-                label,
+                if (appName != 'DeskKite') label,
                 unreadMessageCountBuilder(UnreadChatCountState.find(key))
                     .marginOnly(left: 4),
               ],
@@ -235,7 +243,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
                   ),
                   child: child,
                 )));
-    return isMacOS || kUseCompatibleUiMode
+    return isMacOS || useWindowsSystemTitleBar
         ? tabWidget
         : Obx(() => SubWindowDragToResizeArea(
               key: contentKey,
@@ -399,6 +407,11 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
 
   Future<bool> handleWindowCloseButton() async {
     final connLength = tabController.length;
+    if (appName == 'DeskKite' && connLength > 0) {
+      if (!await confirmDeskKiteRemoteExit(tabController)) return false;
+      tabController.clear();
+      return true;
+    }
     if (connLength == 1) {
       if (await desktopTryShowTabAuditDialogCloseCancelled(
         id: tabController.state.value.tabs[0].key,
@@ -653,24 +666,84 @@ class _DeskKiteSessionDisplays extends StatelessWidget {
     return AnimatedBuilder(animation: ffi.ffiModel, builder: (context, child) {
       final pi = ffi.ffiModel.pi;
       if (pi.displays.isEmpty) return const SizedBox.shrink();
-      return Obx(() => SizedBox(
-        width: (MediaQuery.sizeOf(context).width * .55).clamp(120.0,
-            (pi.displays.length * 212.0).clamp(120.0, 720.0)),
-        child: DeskKiteMonitorStrip(
-          labels: List.generate(pi.displays.length, (i) => '显示屏 ${i + 1}'),
-          tooltips: pi.displays.map((d) => '${d.width} × ${d.height}').toList(),
-          selected: CurrentDisplayState.find(page.id).value,
-          onSelected: (i) {
-            if (CurrentDisplayState.find(page.id).value == i) return;
-            if (pi.isSupportMultiDisplay &&
-                bind.sessionGetDisplaysAsIndividualWindows(sessionId: ffi.sessionId) == 'Y') {
-              openMonitorInNewTabOrWindow(i, ffi.id, pi);
-            } else {
-              openMonitorInTheSameTab(i, ffi, pi, updateCursorPos: true);
-            }
-          },
-        ),
-      ));
+      return LayoutBuilder(builder: (context, bounds) {
+        final windows = DeskKiteWindowsSessionStyle.applies(context);
+        final showAdd = bounds.maxWidth >= 170;
+        final showStatus = bounds.maxWidth >= 350;
+        return Row(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(child: SizedBox(
+            width: pi.displays.length * DeskKiteMonitorStrip.tabWidth,
+            child: Obx(() => DeskKiteMonitorStrip(
+              labels: List.generate(pi.displays.length, (i) {
+                final model = pi.monitorName(i);
+                final d = pi.displays[i];
+                final detail = model.isNotEmpty ? model :
+                    (d.width > 0 && d.height > 0 ? '${d.width} × ${d.height}' : '');
+                return detail.isEmpty ? '显示屏 ${i + 1}' : '显示屏 ${i + 1} ($detail)';
+              }),
+              resolutions: List.generate(pi.displays.length, (i) {
+                final d = pi.displays[i];
+                return pi.monitorName(i).isEmpty || d.width <= 0 || d.height <= 0
+                    ? '' : '${d.width} × ${d.height}';
+              }),
+              selected: CurrentDisplayState.find(page.id).value,
+              onSelected: (i) {
+                if (CurrentDisplayState.find(page.id).value == i) return;
+                if (pi.isSupportMultiDisplay &&
+                    bind.sessionGetDisplaysAsIndividualWindows(sessionId: ffi.sessionId) == 'Y') {
+                  openMonitorInNewTabOrWindow(i, ffi.id, pi);
+                } else {
+                  openMonitorInTheSameTab(i, ffi, pi, updateCursorPos: true);
+                }
+              },
+            )),
+          )),
+          if (showAdd)
+            IconButton(
+              tooltip: translate('New Connection'),
+              icon: windows ? const Icon(DeskKiteWindowsSessionStyle.add, size: 16) : const Icon(Icons.add_rounded, size: 20),
+              style: windows ? DeskKiteWindowsSessionStyle.command(context, iconOnly: true) : IconButton.styleFrom(
+                minimumSize: const Size(32, 32),
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: Theme.of(context).brightness == Brightness.dark
+                    ? Colors.white70 : const Color(0xFF5A5F64),
+              ),
+              onPressed: () => rustDeskWinManager.call(WindowType.Main, kWindowMainWindowOnTop, ''),
+            ),
+          if (showStatus)
+            Padding(padding: const EdgeInsets.only(left: 9, right: 8),
+              child: ListenableBuilder(listenable: ffi.qualityMonitorModel, builder: (context, _) {
+                final model = ffi.ffiModel;
+                final connection = model.cachedPeerData;
+                final quality = ffi.qualityMonitorModel.data;
+                final link = quality.link;
+                final delay = int.tryParse(quality.delay ?? '');
+                final hostIp = pi.platformAdditions['deskkite_peer_ip'];
+                final display = pi.currentDisplay;
+                return DeskKiteLinkStatus(
+                  key: ValueKey(ffi.sessionId),
+                  connectedAt: model.connectedAt,
+                  delayMs: model.connectedAt != null && delay != null && delay >= 0 ? delay : null,
+                  details: DeskKiteLinkDetails(
+                    frameDelay: link.frameDelay(display),
+                    fps: link.fps(display),
+                    bandwidth: link.bandwidth,
+                    loss: link.probeLoss ?? (pi.platformAdditions['deskkite_loss_probe'] == 1 && link.hasWebRtcRoute ? '正在采样' : '此连接无探测数据'),
+                    channel: model.connectedAt == null ? null : getConnectionText(
+                        connection.secure, connection.direct, connection.streamType),
+                    peerIp: link.hasWebRtcRoute ? (link.routePeerIp ?? (hostIp is String ? hostIp : null)) : ((connection.peerIp ?? '').isNotEmpty ? connection.peerIp : (hostIp is String ? hostIp : null)),
+                    localIp: link.hasWebRtcRoute ? link.routeLocalIp : connection.localIp,
+                    clientVersion: version.isEmpty ? null : 'DeskKite v$version',
+                    clientSystem: desktopSystemVersion,
+                    codecImplementation: link.codecImplementation(display),
+                    codec: quality.codecFormat,
+                    capture: link.capture(display),
+                  ),
+                );
+              })),
+        ]);
+      });
     });
   });
 }

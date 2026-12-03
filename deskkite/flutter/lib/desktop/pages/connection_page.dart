@@ -24,10 +24,12 @@ import '../../models/platform_model.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
 
 class OnlineStatusWidget extends StatefulWidget {
-  const OnlineStatusWidget({Key? key, this.onSvcStatusChanged})
+  const OnlineStatusWidget(
+      {Key? key, this.onSvcStatusChanged, this.showActions = true})
       : super(key: key);
 
   final VoidCallback? onSvcStatusChanged;
+  final bool showActions;
 
   @override
   State<OnlineStatusWidget> createState() => _OnlineStatusWidgetState();
@@ -132,10 +134,10 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
               child: _buildConnStatusMsg(),
             ),
             // stop
-            if (!isIncomingOnly) startServiceWidget(),
+            if (!isIncomingOnly && widget.showActions) startServiceWidget(),
             // ready && public
             // No need to show the guide if is custom client.
-            if (!isIncomingOnly) setupServerWidget(),
+            if (!isIncomingOnly && widget.showActions) setupServerWidget(),
           ],
         );
 
@@ -242,7 +244,7 @@ class _ConnectionPageState extends State<ConnectionPage>
     if (_idController.text.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         final lastRemoteId = await bind.mainGetLastRemoteId();
-        if (lastRemoteId != _idController.id) {
+        if (mounted && lastRemoteId != _idController.id) {
           setState(() {
             _idController.id = lastRemoteId;
           });

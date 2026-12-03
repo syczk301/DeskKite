@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
-const kiteFontFamily = 'PingFang SC';
+String get kiteFontFamily => defaultTargetPlatform == TargetPlatform.windows
+    ? 'Microsoft YaHei UI' : 'PingFang SC';
 
 TextTheme _kiteTextTheme(TextTheme source) {
   final text = source.apply(fontFamily: kiteFontFamily);

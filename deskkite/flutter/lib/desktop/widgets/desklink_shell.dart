@@ -15,10 +15,11 @@ class DeskLinkShell extends StatelessWidget {
       this.devices = const SizedBox.shrink(),
       this.onFavorites,
       this.favorites = false,
+      this.settingsSelected = false,
       this.favoritesLabel = '收藏设备',
       this.remoteSelected});
   final Widget identity, content, devices;
-  final bool recent, favorites;
+  final bool recent, favorites, settingsSelected;
   final bool? remoteSelected;
   final VoidCallback onRemote, onRecent;
   final VoidCallback? onSettings, onFavorites;
@@ -90,7 +91,7 @@ class DeskLinkShell extends StatelessWidget {
                   identity,
                 ])),
                 if (onSettings != null)
-                  item(Icons.settings_outlined, settingsLabel, false,
+                  item(Icons.settings_outlined, settingsLabel, settingsSelected,
                       onSettings),
                 const SizedBox(height: 12),
               ]))),

@@ -51,7 +51,7 @@ Future<void> main(List<String> args) async {
   if (args.isNotEmpty && args.first == 'multi_window') {
     kWindowId = int.parse(args[1]);
     stateGlobal.setWindowId(kWindowId!);
-    if (!isMacOS) {
+    if (!isMacOS && !isWindows) {
       WindowController.fromWindowId(kWindowId!).showTitleBar(false);
     }
     final argument = args[2].isEmpty
@@ -151,7 +151,7 @@ void runMainApp(bool startService) async {
   }
 
   // Set window option.
-  WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
+  WindowOptions windowOptions = getDesktopWindowOptions(
       isMainWindow: true, alwaysOnTop: alwaysOnTop);
   windowManager.waitUntilReadyToShow(windowOptions, () async {
     // Restore the location of the main window before window hide or show.
@@ -235,9 +235,8 @@ void runMultiWindow(
     widget,
     MyTheme.currentThemeMode(),
   );
-  // we do not hide titlebar on win7 because of the frame overflow.
-  if (kUseCompatibleUiMode) {
-    WindowController.fromWindowId(kWindowId!).showTitleBar(true);
+  if (isWindows) {
+    await WindowController.fromWindowId(kWindowId!).showTitleBar(useWindowsSystemTitleBar);
   }
   switch (appType) {
     case kAppTypeDesktopRemote:
@@ -285,6 +284,9 @@ void runMultiWindow(
 
 void runConnectionManagerScreen() async {
   await initEnv(kAppTypeConnectionManager);
+  if (useWindowsSystemTitleBar) {
+    await windowManager.setPreventClose(true);
+  }
   _runApp(
     '',
     const DesktopServerPage(),
@@ -306,7 +308,7 @@ bool _isCmReadyToShow = false;
 
 showCmWindow({bool isStartup = false}) async {
   if (isStartup) {
-    WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
+    WindowOptions windowOptions = getDesktopWindowOptions(
         size: kConnectionManagerWindowSizeClosedChat, alwaysOnTop: true);
     await windowManager.waitUntilReadyToShow(windowOptions, null);
     bind.mainHideDock();
@@ -333,7 +335,7 @@ showCmWindow({bool isStartup = false}) async {
 
 hideCmWindow({bool isStartup = false}) async {
   if (isStartup) {
-    WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
+    WindowOptions windowOptions = getDesktopWindowOptions(
         size: kConnectionManagerWindowSizeClosedChat);
     windowManager.setOpacity(0);
     await windowManager.waitUntilReadyToShow(windowOptions, null);
@@ -390,7 +392,7 @@ void runInstallPage() async {
   await initEnv(kAppTypeMain);
   _runApp('', const InstallPage(), MyTheme.currentThemeMode());
   WindowOptions windowOptions =
-      getHiddenTitleBarWindowOptions(size: Size(800, 600), center: true);
+      getDesktopWindowOptions(size: Size(800, 600), center: true);
   windowManager.waitUntilReadyToShow(windowOptions, () async {
     windowManager.show();
     windowManager.focus();
@@ -399,22 +401,20 @@ void runInstallPage() async {
   });
 }
 
-WindowOptions getHiddenTitleBarWindowOptions(
+WindowOptions getDesktopWindowOptions(
     {bool isMainWindow = false,
     Size? size,
     bool center = false,
     bool? alwaysOnTop}) {
-  var defaultTitleBarStyle = TitleBarStyle.hidden;
-  // we do not hide titlebar on win7 because of the frame overflow.
-  if (kUseCompatibleUiMode) {
-    defaultTitleBarStyle = TitleBarStyle.normal;
-  }
   return WindowOptions(
     size: size,
     center: center,
-    backgroundColor: (isMacOS && isMainWindow) ? null : Colors.transparent,
+    // A transparent accent policy makes native caption glyphs white on white.
+    backgroundColor: useWindowsSystemTitleBar || (isMacOS && isMainWindow)
+        ? null
+        : Colors.transparent,
     skipTaskbar: false,
-    titleBarStyle: defaultTitleBarStyle,
+    titleBarStyle: useWindowsSystemTitleBar ? TitleBarStyle.normal : TitleBarStyle.hidden,
     alwaysOnTop: alwaysOnTop,
   );
 }

@@ -1,6 +1,8 @@
+import 'deskkite_design.dart' show kiteFontFamily;
 import 'dart:convert';
 import 'deskkite_control_menu.dart';
 import 'deskkite_windows_keymap.dart';
+import 'tabbar_widget.dart' show DesktopTabController;
 import '../../common/widgets/keyboard_shortcuts/page_body.dart';
 import 'dart:async';
 
@@ -921,7 +923,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
           minimumSize: MaterialStatePropertyAll(Size(64, 32)),
           textStyle: MaterialStatePropertyAll(
             TextStyle(fontWeight: FontWeight.normal,
-              fontFamily: appName == 'DeskKite' ? 'PingFang SC' : null,
+              fontFamily: appName == 'DeskKite' ? kiteFontFamily : null,
               fontSize: appName == 'DeskKite' ? 13 : null),
           ),
           shape: MaterialStatePropertyAll(RoundedRectangleBorder(
@@ -1126,7 +1128,7 @@ class _MonitorMenu extends StatelessWidget {
   Widget buildMonitorSubmenuWidget(BuildContext context) {
     if (_ControlCenterTheme.of(context)) {
       final pi = ffi.ffiModel.pi;
-      return SizedBox(width: 248, child: Obx(() => Column(
+      return Obx(() => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1134,24 +1136,24 @@ class _MonitorMenu extends StatelessWidget {
             RdoMenuButton<int>(ffi: ffi, value: i,
               groupValue: CurrentDisplayState.find(id).value,
               onChanged: (value) { if (value != null) onPressed(value, pi, false); },
-              child: Text('显示屏 ${i + 1}  (${pi.displays[i].width} × ${pi.displays[i].height})')),
+              child: Text(_controlCenterMonitorLabel(pi, i))),
           if (supportIndividualWindows && pi.displays.length > 1)
             RdoMenuButton<int>(ffi: ffi, value: kAllDisplayValue,
               groupValue: CurrentDisplayState.find(id).value,
               onChanged: (value) { if (value != null) onPressed(value, pi, false); },
               child: const Text('显示全部屏幕')),
           if (supportIndividualWindows) ...[
-            const Divider(indent: 32, endIndent: 8), chooseDisplayBehavior(),
+            const DeskKiteMenuDivider(), chooseDisplayBehavior(),
           ],
-          const Divider(indent: 32, endIndent: 8),
+          const DeskKiteMenuDivider(),
         ],
-      )));
+      ));
     }
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Row(children: buildMonitorList(context, false)),
-        supportIndividualWindows ? Divider() : Offstage(),
+        supportIndividualWindows ? const _RemoteMenuDivider() : Offstage(),
         supportIndividualWindows ? chooseDisplayBehavior() : Offstage(),
       ],
     );
@@ -1355,11 +1357,22 @@ class _ControlMenu extends StatelessWidget {
           if (_ControlCenterTheme.of(context)) _KeyboardMenu(id: id, ffi: ffi).viewMode(),
           ...toolbarControls(context, id, ffi).map((e) {
               if (e.divider) {
-                return Divider();
+                return const _RemoteMenuDivider();
               } else {
                 final hint = e.actionId == null
                     ? null
                     : ShortcutDisplay.formatFor(e.actionId!);
+                if (_ControlCenterTheme.of(context)) {
+                  return MenuButton(
+                    ffi: ffi,
+                    child: e.child,
+                    trailingIcon: e.trailingIcon ?? (hint == null ? null : Text(
+                      hint, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11),
+                    )),
+                    onPressed: e.onPressed,
+                  );
+                }
                 final child = hint == null
                     ? e.child
                     : Row(
@@ -1392,7 +1405,7 @@ class _ControlMenu extends StatelessWidget {
               }
             }).toList(),
           if (_ControlCenterTheme.of(context)) ...[
-            const Divider(), if (!isWeb) const _RecordMenu(), _ChatMenu(id: id, ffi: ffi),
+            const _RemoteMenuDivider(), if (!isWeb) const _RecordMenu(), _ChatMenu(id: id, ffi: ffi),
           ],
         ]);
   }
@@ -1440,7 +1453,7 @@ class ScreenAdjustor {
                   child: Text(translate('Adjust Window')),
                   onPressed: () => doAdjustWindow(context),
                   ffi: ffi),
-              Divider(),
+              const _RemoteMenuDivider(),
             ],
           );
         });
@@ -1817,8 +1830,8 @@ class _DisplayMenuState extends State<_DisplayMenu> {
         ];
       }
       if (widget.section == '画质') return <Widget>[
-        imageQuality(), const Divider(), frameRates(),
-        const Divider(), toggles(only: {kShortcutActionToggleTrueColor}), codec(),
+        imageQuality(), const _RemoteMenuDivider(), frameRates(),
+        const _RemoteMenuDivider(), toggles(only: {kShortcutActionToggleTrueColor}), codec(),
       ];
       if (widget.section == '窗口') return <Widget>[
         viewStyle(customPercent: _customPercent),
@@ -1851,7 +1864,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
             child: Text(translate("Virtual display")),
           ),
         if (ffi.connType == ConnType.defaultConn) cursorToggles(),
-        Divider(),
+        const _RemoteMenuDivider(),
         toggles(),
       ];
       // privacy mode
@@ -1869,7 +1882,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
               ffi: ffi));
         } else if (privacyModeList.length > 1) {
           menuChildren.addAll([
-            Divider(),
+            const _RemoteMenuDivider(),
             _SubmenuButton(
                 ffi: widget.ffi,
                 child: Text(translate('Privacy mode')),
@@ -1933,7 +1946,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
                   closeOnActivate: !keepOpenForThisItem);
             }).toList(),
             // Only show a divider when custom is NOT selected
-            if (!isCustomSelected) Divider(),
+            if (!isCustomSelected) const _RemoteMenuDivider(),
             _customControlsIfCustomSelected(
                 onChanged: (v) => customPercent.value = v),
           ]);
@@ -2035,7 +2048,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
                     colorScheme: colorScheme,
                   )),
             ],
-            Divider(),
+            const _RemoteMenuDivider(),
           ]));
     });
   }
@@ -2044,10 +2057,15 @@ class _DisplayMenuState extends State<_DisplayMenu> {
     final direct = ConnectionTypeState.find(id).direct.value == ConnectionType.strDirect;
     final allowed = !(await bind.mainIsUsingPublicServer()) || direct;
     final stored = await bind.sessionGetOption(sessionId: ffi.sessionId, arg: 'custom-fps');
-    return (allowed && versionCmp(pi.version, '1.2.0') >= 0,
-      int.tryParse(stored ?? '') ?? kDefaultFps.toInt());
+    final canChange = allowed && versionCmp(pi.version, '1.2.0') >= 0;
+    final maximum = canChange ? pi.maxCustomFps : kDefaultFps.toInt();
+    final requested = int.tryParse(stored ?? '') ?? kDefaultFps.toInt();
+    final selected = requested >= kMinFps && requested <= kHighRefreshFps
+        ? requested.clamp(kMinFps.toInt(), maximum).toInt()
+        : kDefaultFps.toInt();
+    return (canChange, selected, maximum);
   }(), hasData: (data) => Column(crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [for (final fps in [120, 90, 60, 30])
+    children: [for (final fps in [if (data.$3 >= kHighRefreshFps) kHighRefreshFps, 120, 90, 60, 30])
       RdoMenuButton<int>(ffi: ffi, value: fps, groupValue: data.$2,
         onChanged: data.$1 ? (value) async {
           if (value != null) await bind.sessionSetCustomFps(sessionId: ffi.sessionId, fps: value);
@@ -2061,9 +2079,25 @@ class _DisplayMenuState extends State<_DisplayMenu> {
           final v = data as List<TRadioMenu<String>>;
           if (widget.section == '画质') return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: v.map((e) => RdoMenuButton<String>(value: e.value,
-              groupValue: e.groupValue, onChanged: e.onChanged,
-              child: e.child, ffi: ffi)).toList());
+            children: [
+              for (final e in v)
+                RdoMenuButton<String>(value: e.value, groupValue: e.groupValue,
+                    onChanged: e.onChanged, ffi: ffi, child: e.child),
+              AnimatedBuilder(
+                animation: ffi.qualityMonitorModel,
+                builder: (context, _) {
+                  final data = ffi.qualityMonitorModel.data;
+                  final kbps = int.tryParse(data.targetBitrate ?? '');
+                  final reported = kbps == null || kbps <= 0
+                      ? '等待上报' : '${(kbps / 1000).toStringAsFixed(1)} Mbps';
+                  return Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(DeskKiteControlMenu.labelInset, 4, 10, 4),
+                    child: Text('远端编码目标  $reported\n当前接收速度  ${data.speed ?? "—"}',
+                        style: Theme.of(context).textTheme.bodySmall),
+                  );
+                },
+              ),
+            ]);
           return _SubmenuButton(
             ffi: widget.ffi,
             child: Text(translate('Image Quality')),
@@ -2107,7 +2141,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
           final v = data as List<TToggleMenu>;
           if (v.isEmpty) return Offstage();
           return Column(children: [
-            Divider(),
+            const _RemoteMenuDivider(),
             ...v
                 .map((e) => CkbMenuButton(
                     value: e.value,
@@ -2199,7 +2233,9 @@ class _CustomScaleMenuControlsState
 
     return Column(children: [
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12.0),
+        padding: _ControlCenterTheme.of(context)
+            ? const EdgeInsetsDirectional.fromSTEB(DeskKiteControlMenu.labelInset, 0, 10, 0)
+            : const EdgeInsets.symmetric(horizontal: 12.0),
         child: Row(children: [
           Tooltip(
             message: translate('Decrease'),
@@ -2224,7 +2260,7 @@ class _CustomScaleMenuControlsState
           ),
         ]),
       ),
-      Divider(),
+      const _RemoteMenuDivider(),
     ]);
   }
 }
@@ -2412,7 +2448,7 @@ class _ResolutionsMenuState extends State<_ResolutionsMenu> {
       bool showOriginalBtn, bool showFitLocalBtn, bool isVirtualDisplay) {
     return Offstage(
       offstage: !(showOriginalBtn || showFitLocalBtn || isVirtualDisplay),
-      child: Divider(),
+      child: const _RemoteMenuDivider(),
     );
   }
 
@@ -2568,7 +2604,10 @@ class _ResolutionsMenuState extends State<_ResolutionsMenu> {
         ffi: widget.ffi,
         child: Row(
           children: [
-            Text('${translate('resolution_custom_tip')} '),
+            if (_ControlCenterTheme.of(context))
+              Flexible(child: Text('${translate('resolution_custom_tip')} ', overflow: TextOverflow.ellipsis))
+            else
+              Text('${translate('resolution_custom_tip')} '),
             SizedBox(
               width: _kCustomResolutionEditingWidth,
               child: _resolutionInput(_customWidth),
@@ -2666,7 +2705,7 @@ class _KeyboardMenu extends StatelessWidget {
               ffi: ffi) as Widget)
           .toList();
       if (toggles.isNotEmpty) {
-        toggles.add(Divider());
+        toggles.add(const _RemoteMenuDivider());
       }
       return toggles;
     }
@@ -2686,15 +2725,15 @@ class _KeyboardMenu extends StatelessWidget {
                 read: (key) => bind.mainGetLocalOption(key: key),
                 write: (key, value) => bind.mainSetLocalOption(key: key, value: value))))),
         keyboardMode(), localKeyboardType(), inputSource(),
-        const Divider(), _menuSectionLabel('鼠标与剪贴板'),
-        ...toolbarToggles(), ...mouseSpeed(),
+        const _RemoteMenuDivider(), _menuSectionLabel('鼠标与剪贴板'),
+        ...toolbarToggles(), ...mouseSpeed(inControlCenter: true),
         futureBuilder(future: toolbarCursor(context, id, ffi), hasData: (data) => Column(
           children: (data as List<TToggleMenu>).map((e) => CkbMenuButton(ffi: ffi,
             value: e.value, onChanged: e.onChanged, child: e.child)).toList())),
         _deskKiteDisplayToggles(context, id, ffi, {
           kShortcutActionToggleDisableClipboard, kShortcutActionToggleEnableFileCopyPaste}),
         ...mobileActions(),
-        const Divider(), _menuSectionLabel('麦克风'),
+        const _RemoteMenuDivider(), _menuSectionLabel('麦克风'),
         MenuButton(ffi: ffi, child: const Text('发起语音通话'),
           onPressed: () => bind.sessionRequestVoiceCall(sessionId: ffi.sessionId)),
         if (!isWeb) _VoiceCallMenu(id: id, ffi: ffi),
@@ -2709,26 +2748,26 @@ class _KeyboardMenu extends StatelessWidget {
               keyboardMode(),
               localKeyboardType(),
               inputSource(),
-              Divider(),
+              const _RemoteMenuDivider(),
               viewMode(),
               if ([kPeerPlatformWindows, kPeerPlatformMacOS, kPeerPlatformLinux]
                   .contains(pi.platform))
                 showMyCursor(),
-              Divider(),
+              const _RemoteMenuDivider(),
               ...toolbarToggles(),
               ...mouseSpeed(),
               ...mobileActions(),
             ]);
   }
 
-  mouseSpeed() {
+  mouseSpeed({bool inControlCenter = false}) {
     final speedWidgets = [];
     final sessionId = ffi.sessionId;
     if (isDesktop) {
       if (ffi.ffiModel.keyboard) {
         final enabled = !ffi.ffiModel.viewOnly;
         final trackpad = MenuButton(
-          child: Text(translate('Trackpad speed')).paddingOnly(left: 26.0),
+          child: Text(translate('Trackpad speed')).paddingOnly(left: inControlCenter ? 0 : 26),
           onPressed: enabled ? () => trackpadSpeedDialog(sessionId, ffi) : null,
           ffi: ffi,
         );
@@ -2808,7 +2847,7 @@ class _KeyboardMenu extends StatelessWidget {
     final enabled = !ffi.ffiModel.viewOnly;
     return Column(
       children: [
-        Divider(),
+        const _RemoteMenuDivider(),
         MenuButton(
           child: Text(
               '${translate('Local keyboard type')}: ${KBLayoutType.value}'),
@@ -2835,7 +2874,7 @@ class _KeyboardMenu extends StatelessWidget {
     if (supportedInputSourceList.length < 2) return Offstage();
     final inputSource = stateGlobal.getInputSource();
     final enabled = !ffi.ffiModel.viewOnly;
-    final children = <Widget>[Divider()];
+    final children = <Widget>[const _RemoteMenuDivider()];
     children.addAll(supportedInputSourceList.map((e) {
       final d = e as List<dynamic>;
       return RdoMenuButton<String>(
@@ -2914,7 +2953,7 @@ class _KeyboardMenu extends StatelessWidget {
     final enabled = versionCmp(pi.version, '1.2.7') >= 0;
     if (!enabled) return [];
     return [
-      Divider(),
+      const _RemoteMenuDivider(),
       MenuButton(
           child: Text(translate('Back')),
           onPressed: () => ffi.inputModel.onMobileBack(),
@@ -3056,7 +3095,7 @@ class _VoiceCallMenu extends StatelessWidget {
       );
       return [
         audioInput,
-        Divider(),
+        const _RemoteMenuDivider(),
         MenuButton(
           child: Text(translate('Stop voice call')),
           onPressed: () => bind.sessionCloseVoiceCall(sessionId: ffi.sessionId),
@@ -3137,7 +3176,10 @@ class _CloseMenu extends StatelessWidget {
       assetName: 'assets/close.svg',
       tooltip: 'Close',
       onPressed: () async {
-        if (await showConnEndAuditDialogCloseCanceled(ffi: ffi)) {
+        if (isDesktop && appName == 'DeskKite') {
+          final controller = Get.find<DesktopTabController>();
+          if (!await confirmDeskKiteRemoteExit(controller, id: id)) return;
+        } else if (await showConnEndAuditDialogCloseCanceled(ffi: ffi)) {
           return;
         }
         closeConnection(id: id);
@@ -3185,12 +3227,11 @@ class _IconMenuButtonState extends State<_IconMenuButton> {
     assert(widget.assetName != null || widget.icon != null);
     if (_ControlCenterTheme.of(context) && widget.topLevel) {
       final danger = widget.color == _ToolbarTheme.redColor;
-      return MenuItemButton(
-        leadingIcon: Icon(_controlCenterIcon(widget.tooltip), size: 19,
-            color: danger ? Colors.redAccent : null),
+      return DeskKiteMenuAction(
+        icon: Icon(_controlCenterIcon(widget.tooltip)),
+        foreground: danger ? Colors.redAccent : null,
         onPressed: widget.onPressed,
-        child: Text(widget.tooltip == 'Close' ? '退出远控' : translate(widget.tooltip),
-            style: TextStyle(color: danger ? Colors.redAccent : null)),
+        child: Text(widget.tooltip == 'Close' ? '退出远控' : translate(widget.tooltip)),
       );
     }
     final icon = widget.icon ??
@@ -3286,9 +3327,8 @@ class _IconSubmenuButtonState extends State<_IconSubmenuButton> {
         'Display Settings' => '其他显示设置', 'Chat' => '聊天与语音',
         _ => translate(widget.tooltip),
       };
-      return SubmenuButton(
-        leadingIcon: Icon(_controlCenterIcon(widget.tooltip), size: 19),
-        menuStyle: _ToolbarTheme.defaultMenuStyle(context),
+      return DeskKiteMenuBranch(
+        icon: Icon(_controlCenterIcon(widget.tooltip)),
         menuChildren: widget.menuChildrenGetter(this)
             .map((e) => _buildPointerTrackWidget(e, widget.ffi)).toList(),
         child: Text(label),
@@ -3349,11 +3389,16 @@ class _SubmenuButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final controlCenter = _ControlCenterTheme.of(context);
+    final rows = menuChildren.map((e) => _buildPointerTrackWidget(
+        controlCenter && e is Divider ? const DeskKiteMenuDivider() : e, ffi)).toList();
+    if (controlCenter) {
+      return DeskKiteMenuBranch(child: child ?? const SizedBox.shrink(), menuChildren: rows);
+    }
     return SubmenuButton(
       key: key,
       child: child,
-      menuChildren:
-          menuChildren.map((e) => _buildPointerTrackWidget(e, ffi)).toList(),
+      menuChildren: rows,
       menuStyle: _ToolbarTheme.defaultMenuStyle(context),
     );
   }
@@ -3374,18 +3419,19 @@ class MenuButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final press = onPressed == null ? null : () {
+      if (ffi != null) _menuDismissCallback(ffi!);
+      onPressed?.call();
+    };
+    if (_ControlCenterTheme.of(context)) {
+      return DeskKiteMenuAction(
+        onPressed: press,
+        trailing: trailingIcon,
+        child: child ?? const SizedBox.shrink(),
+      );
+    }
     return MenuItemButton(
-        key: key,
-        onPressed: onPressed != null
-            ? () {
-                if (ffi != null) {
-                  _menuDismissCallback(ffi!);
-                }
-                onPressed?.call();
-              }
-            : null,
-        trailingIcon: trailingIcon,
-        child: child);
+        key: key, onPressed: press, trailingIcon: trailingIcon, child: child);
   }
 }
 
@@ -3404,14 +3450,14 @@ class CkbMenuButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (_ControlCenterTheme.of(context)) return MenuItemButton(
-      key: key,
-      leadingIcon: SizedBox(width: 18, height: 18,
-        child: value == true ? const Icon(Icons.check, size: 16) : null),
+    if (_ControlCenterTheme.of(context)) return DeskKiteMenuAction(
+      checked: value == true,
       onPressed: onChanged == null ? null : () {
         if (ffi != null) _menuDismissCallback(ffi!);
         onChanged?.call(!(value ?? false));
-      }, child: child);
+      },
+      child: child ?? const SizedBox.shrink(),
+    );
     return CheckboxMenuButton(
       key: key,
       value: value,
@@ -3448,14 +3494,15 @@ class RdoMenuButton<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (_ControlCenterTheme.of(context)) return MenuItemButton(
+    if (_ControlCenterTheme.of(context)) return DeskKiteMenuAction(
+      checked: value == groupValue,
       closeOnActivate: closeOnActivate,
-      leadingIcon: SizedBox(width: 18, height: 18,
-        child: value == groupValue ? const Icon(Icons.check, size: 16) : null),
       onPressed: onChanged == null ? null : () {
         if (ffi != null && closeOnActivate) _menuDismissCallback(ffi!);
         onChanged?.call(value);
-      }, child: child);
+      },
+      child: child ?? const SizedBox.shrink(),
+    );
     return RadioMenuButton(
       value: value,
       groupValue: groupValue,
@@ -3916,7 +3963,12 @@ class EdgeThicknessControl extends StatelessWidget {
       ),
     );
 
-    return slider;
+    return _ControlCenterTheme.of(context)
+        ? Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(DeskKiteControlMenu.labelInset, 0, 10, 0),
+            child: slider,
+          )
+        : slider;
   }
 }
 
@@ -3990,6 +4042,25 @@ class _MinimizedMonitorSwitchButton extends StatelessWidget {
   }
 }
 
+class _RemoteMenuDivider extends StatelessWidget {
+  const _RemoteMenuDivider();
+
+  @override
+  Widget build(BuildContext context) => _ControlCenterTheme.of(context)
+      ? const DeskKiteMenuDivider()
+      : const Divider();
+}
+
+String _controlCenterMonitorLabel(PeerInfo pi, int index) {
+  if (index < 0) return '全部显示器';
+  final label = '显示屏 ${index + 1}';
+  if (index >= pi.displays.length) return label;
+  final model = pi.monitorName(index);
+  if (model.isNotEmpty) return '$label ($model)';
+  final d = pi.displays[index];
+  return d.width > 0 && d.height > 0 ? '$label (${d.width} × ${d.height})' : label;
+}
+
 class _ControlCenterTheme extends InheritedTheme {
   const _ControlCenterTheme({required super.child});
   static bool of(BuildContext context) =>
@@ -4034,24 +4105,23 @@ class DeskKiteControlCenter extends StatelessWidget {
       menuChildren: [
         Obx(() => _DisplayMenu(id: id, ffi: ffi, state: state,
           setFullscreen: stateGlobal.setFullscreen, section: '显示屏',
-          label: CurrentDisplayState.find(id).value < 0 ? '全部显示器' :
-            '显示屏 ${CurrentDisplayState.find(id).value + 1}')),
+          label: _controlCenterMonitorLabel(model.pi, CurrentDisplayState.find(id).value))),
         Obx(() {
           final privacy = PrivacyModeState.find(id);
           final allowed = privacy.isEmpty || allowDisplaySwitchInPrivacyMode(ffi.ffiModel.pi, privacy.value);
           final cycle = _MonitorCycle(id, ffi);
-          return MenuItemButton(
-            leadingIcon: const Icon(Icons.screen_share_outlined, size: 19),
+          return DeskKiteMenuAction(
+            icon: const Icon(Icons.screen_share_outlined),
             onPressed: allowed && cycle.total > 1 ? cycle.next : null,
             child: const Text('切换下一个屏幕'),
           );
         }),
-        const Divider(indent: 38, endIndent: 10),
+        const DeskKiteMenuDivider(),
         for (final section in ['画质', '窗口'])
           _DisplayMenu(id: id, ffi: ffi, state: state,
             setFullscreen: stateGlobal.setFullscreen, section: section),
-        SubmenuButton(
-          leadingIcon: const Icon(Icons.volume_up_outlined, size: 19),
+        DeskKiteMenuBranch(
+          icon: const Icon(Icons.volume_up_outlined),
           menuChildren: [
             if (ffi.ffiModel.permissions['audio'] != false)
               StatefulBuilder(builder: (context, update) => CkbMenuButton(
@@ -4069,13 +4139,13 @@ class DeskKiteControlCenter extends StatelessWidget {
         _ControlMenu(id: id, ffi: ffi, state: state),
         _DisplayMenu(id: id, ffi: ffi, state: state,
           setFullscreen: stateGlobal.setFullscreen, section: '更多'),
-        const Divider(indent: 38, endIndent: 10),
-        Obx(() => MenuItemButton(
-          leadingIcon: Icon(stateGlobal.fullscreen.isTrue ? Icons.fullscreen_exit : Icons.fullscreen, size: 20),
+        const DeskKiteMenuDivider(),
+        Obx(() => DeskKiteMenuAction(
+          icon: Icon(stateGlobal.fullscreen.isTrue ? Icons.fullscreen_exit : Icons.fullscreen),
           onPressed: () => stateGlobal.setFullscreen(!stateGlobal.fullscreen.value),
           child: Text(stateGlobal.fullscreen.isTrue ? '退出全屏幕' : '进入全屏幕'),
         )),
-        const Divider(indent: 38, endIndent: 10),
+        const DeskKiteMenuDivider(),
         _CloseMenu(id: id, ffi: ffi),
       ],
 
@@ -4085,7 +4155,7 @@ class DeskKiteControlCenter extends StatelessWidget {
 
 
 Widget _menuSectionLabel(String title) => Padding(
-  padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+  padding: const EdgeInsetsDirectional.fromSTEB(DeskKiteControlMenu.labelInset, 6, 10, 4),
   child: Text(title, style: const TextStyle(fontSize: 11, color: Colors.grey)));
 
 Widget _deskKiteDisplayToggles(BuildContext context, String id, FFI ffi, Set<String> actions) =>

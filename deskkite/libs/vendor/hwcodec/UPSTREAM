@@ -1,0 +1,4 @@
+https://github.com/rustdesk-org/hwcodec
+ec38ebaf2454269d4c5668a57e3813c6e5541be7
+externals 8903740a1f47884906a6e347ad3d8d56304d9771
+Runtime sources and build headers. DeskKite selects NVENC P1 and ultra-low latency for NVIDIA sessions requesting 100 FPS or higher.

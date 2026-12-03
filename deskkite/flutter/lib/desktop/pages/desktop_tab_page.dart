@@ -110,7 +110,7 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
                 ),
               ),
             )));
-    return isMacOS || kUseCompatibleUiMode
+    return isMacOS || useWindowsSystemTitleBar
         ? tabWidget
         : Obx(
             () => DragToResizeArea(

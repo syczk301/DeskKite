@@ -213,6 +213,18 @@ class MainFlutterWindow: NSWindow {
                         controller.checkForUpdates(nil)
                     }
                     result(nil)
+                case "configureDeskKiteRemoteTitlebar":
+                    if #available(macOS 11.0, *), let window = registrar.view?.window,
+                       window.toolbar == nil {
+                        // A compact native toolbar centers the window buttons in the 40pt Flutter bar.
+                        let toolbar = NSToolbar(identifier: "DeskKiteRemoteCaption")
+                        toolbar.displayMode = .iconOnly
+                        toolbar.sizeMode = .small
+                        window.toolbar = toolbar
+                        window.toolbarStyle = .unifiedCompact
+                        window.titlebarSeparatorStyle = .none
+                    }
+                    result(nil)
                 case "setWindowTheme":
                     let arg = call.arguments as! [String: Any]
                     let themeName = arg["themeName"] as? String

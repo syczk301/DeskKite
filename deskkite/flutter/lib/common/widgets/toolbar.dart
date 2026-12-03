@@ -1,3 +1,4 @@
+import 'package:flutter_hbb/desktop/widgets/deskkite_quality.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -479,9 +480,7 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
   if (isDefaultConn && perms['keyboard'] != false) {
     v.add(
       TTextMenu(
-        child: Row(children: [
-          Text(translate('OS Password')),
-        ]),
+        child: Text(translate('OS Password')),
         trailingIcon: Transform.scale(
           scale: (isDesktop || isWebDesktop) ? 0.8 : 1,
           child: IconButton(
@@ -837,6 +836,24 @@ Future<List<TRadioMenu<String>>> toolbarImageQuality(
     BuildContext context, String id, FFI ffi) async {
   final groupValue =
       await bind.sessionGetImageQuality(sessionId: ffi.sessionId) ?? '';
+  if (appName == 'DeskKite' && (isMacOS || isWindows) && ffi.connType == ConnType.defaultConn) {
+    final model = ffi.ffiModel;
+    return _registerRadioMenuShortcuts(ffi, [
+      for (final rate in deskKiteBitrates)
+        TRadioMenu<String>(
+          child: Text('${rate}M'),
+          value: '$rate',
+          groupValue: model.deskKiteRateAvailable(model.deskKiteRate)
+              ? '${model.deskKiteRate}' : '',
+          onChanged: model.deskKiteRateAvailable(rate)
+              ? (_) => model.selectDeskKiteRate(rate) : null,
+          actionId: {8: kShortcutActionImageQualityLow,
+            15: kShortcutActionImageQualityBalanced,
+            30: kShortcutActionImageQualityBest}[rate],
+        ),
+    ], ownedActionIds: _kToolbarImageQualityActionIds);
+  }
+
   onChanged(String? value) async {
     if (value == null) return;
     await bind.sessionSetImageQuality(sessionId: ffi.sessionId, value: value);

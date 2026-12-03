@@ -444,6 +444,8 @@ class _DesktopTabState extends State<DesktopTab>
 
   @override
   void onWindowClose() async {
+    // The Windows connection manager owns the close confirmation and teardown.
+    if (useWindowsSystemTitleBar && tabType == DesktopTabType.cm) return;
     mainWindowClose() async => await windowManager.hide();
     notMainWindowClose(WindowController windowController) async {
       if (controller.length != 0) {
@@ -528,12 +530,17 @@ class _DesktopTabState extends State<DesktopTab>
     return Column(children: [
       Obx(() {
         if (stateGlobal.showTabBar.isTrue &&
-            !(kUseCompatibleUiMode && isHideSingleItem())) {
-          if (isMacOS && appName == 'DeskKite' &&
+            !(useWindowsSystemTitleBar && isHideSingleItem())) {
+          if ((isMacOS || isWindows) && appName == 'DeskKite' &&
               tabType == DesktopTabType.main) {
-            return SizedBox(width: double.infinity, height: 28, child: DragToMoveArea(
-              child: ColoredBox(color: Theme.of(context).scaffoldBackgroundColor),
-            ));
+            if (useWindowsSystemTitleBar) return const SizedBox.shrink();
+            return Material(
+              color: Theme.of(context).scaffoldBackgroundColor,
+              child: const SizedBox(
+                height: 28,
+                child: DragToMoveArea(child: SizedBox.expand()),
+              ),
+            );
           }
           final showBottomDivider = _showTabBarBottomDivider(tabType);
           return SizedBox(
@@ -545,7 +552,7 @@ class _DesktopTabState extends State<DesktopTab>
                       showBottomDivider ? _kTabBarHeight - 1 : _kTabBarHeight,
                   child: appName == 'DeskKite' && tabType == DesktopTabType.remoteScreen
                       ? ColoredBox(color: Theme.of(context).brightness == Brightness.dark
-                          ? const Color(0xFF292D34) : const Color(0xFFDDE1E5),
+                          ? const Color(0xFF292D34) : const Color(0xFFD8DCE0),
                           child: _buildBar())
                       : _buildBar(),
                 ),
@@ -619,12 +626,35 @@ class _DesktopTabState extends State<DesktopTab>
 
   Widget _buildBar() {
     final isIncomingHomePage = bind.isIncomingOnly() && isInHomePage();
+    final deviceTabs = Listener(
+      onPointerSignal: (e) {
+        if (e is PointerScrollEvent) {
+          final sc = controller.state.value.scrollController;
+          if (!sc.canScroll) return;
+          _scrollDebounce.call(() {
+            sc.animateTo(sc.offset + e.scrollDelta.dy * 2.5,
+                duration: const Duration(milliseconds: 200), curve: Curves.ease);
+          });
+        }
+      },
+      child: _ListView(
+        controller: controller,
+        invisibleTabKeys: invisibleTabKeys,
+        tabBuilder: tabBuilder,
+        tabMenuBuilder: tabMenuBuilder,
+        labelGetter: labelGetter,
+        maxLabelWidth: maxLabelWidth,
+        selectedTabBackgroundColor: selectedTabBackgroundColor,
+        unSelectedTabBackgroundColor: unSelectedTabBackgroundColor,
+        selectedBorderColor: selectedBorderColor,
+      ),
+    );
     return Row(
       children: [
         Expanded(
             child: GestureDetector(
                 // custom double tap handler
-                onTap: !isIncomingHomePage && showMaximize
+                onTap: !useWindowsSystemTitleBar && !isIncomingHomePage && showMaximize
                     ? () {
                         final current = DateTime.now().millisecondsSinceEpoch;
                         final elapsed = current - _lastClickTime;
@@ -636,7 +666,7 @@ class _DesktopTabState extends State<DesktopTab>
                         }
                       }
                     : (isIncomingHomePage ? () {} : null), // Keep tap recognizer for Windows touch.
-                onPanStart: (_) => startDragging(isMainWindow),
+                onPanStart: useWindowsSystemTitleBar ? null : (_) => startDragging(isMainWindow),
                 onPanCancel: () {
                   // We want to disable dragging of the tab area in the tab bar.
                   // Disable dragging is needed because macOS handles dragging by default.
@@ -657,7 +687,7 @@ class _DesktopTabState extends State<DesktopTab>
                           width: 78,
                         )),
                     Offstage(
-                      offstage: kUseCompatibleUiMode || isMacOS,
+                      offstage: useWindowsSystemTitleBar || isMacOS,
                       child: Row(children: [
                         Offstage(
                           offstage: !showLogo,
@@ -674,41 +704,16 @@ class _DesktopTabState extends State<DesktopTab>
                         right: 10,
                       ),
                     ),
-                    Flexible(
-                        fit: widget.afterTabs == null ? FlexFit.tight : FlexFit.loose,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: widget.afterTabs == null
-                              ? double.infinity : 220),
-                          child: Listener(
-                            // handle mouse wheel
-                            onPointerSignal: (e) {
-                              if (e is PointerScrollEvent) {
-                                final sc =
-                                    controller.state.value.scrollController;
-                                if (!sc.canScroll) return;
-                                _scrollDebounce.call(() {
-                                  double adjust = 2.5;
-                                  sc.animateTo(
-                                      sc.offset + e.scrollDelta.dy * adjust,
-                                      duration: Duration(milliseconds: 200),
-                                      curve: Curves.ease);
-                                });
-                              }
-                            },
-                            child: _ListView(
-                              controller: controller,
-                              invisibleTabKeys: invisibleTabKeys,
-                              tabBuilder: tabBuilder,
-                              tabMenuBuilder: tabMenuBuilder,
-                              labelGetter: labelGetter,
-                              maxLabelWidth: maxLabelWidth,
-                              selectedTabBackgroundColor:
-                                  selectedTabBackgroundColor,
-                              unSelectedTabBackgroundColor:
-                                  unSelectedTabBackgroundColor,
-                              selectedBorderColor: selectedBorderColor,
-                            )))),
-                    if (widget.afterTabs != null) widget.afterTabs!,
+                    if (widget.afterTabs == null)
+                      Expanded(child: deviceTabs)
+                    else ...[
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth:
+                            (MediaQuery.sizeOf(context).width * .27).clamp(76.0, 190.0)),
+                        child: deviceTabs,
+                      ),
+                      Flexible(child: widget.afterTabs!),
+                    ],
                   ],
                 ))),
         // hide simulated action buttons when we in compatible ui mode, because of reusing system title bar.
@@ -780,6 +785,23 @@ class WindowActionPanelState extends State<WindowActionPanel> {
         .toList();
   }
 
+  void _minimize() {
+    if (widget.isMainWindow) {
+      windowManager.minimize();
+    } else {
+      WindowController.fromWindowId(kWindowId!).minimize();
+    }
+  }
+
+  Future<void> _closeWindow() async {
+    if (!(await widget.onClose?.call() ?? true)) return;
+    if (widget.isMainWindow) {
+      await windowManager.close();
+    } else {
+      await WindowController.fromWindowId(kWindowId!).close();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Row(
@@ -796,20 +818,14 @@ class WindowActionPanelState extends State<WindowActionPanel> {
           }
         }),
         if (widget.tail != null) widget.tail!,
-        if (!kUseCompatibleUiMode)
+        if (!useWindowsSystemTitleBar)
           Row(
             children: [
               if (widget.showMinimize && !isMacOS)
                 ActionIcon(
                   message: 'Minimize',
                   icon: IconFont.min,
-                  onTap: () {
-                    if (widget.isMainWindow) {
-                      windowManager.minimize();
-                    } else {
-                      WindowController.fromWindowId(kWindowId!).minimize();
-                    }
-                  },
+                  onTap: _minimize,
                   isClose: false,
                 ),
               if (widget.showMaximize && !isMacOS)
@@ -829,21 +845,7 @@ class WindowActionPanelState extends State<WindowActionPanel> {
                 ActionIcon(
                   message: 'Close',
                   icon: IconFont.close,
-                  onTap: () async {
-                    final res = await widget.onClose?.call() ?? true;
-                    if (res) {
-                      // hide for all window
-                      // note: the main window can be restored by tray icon
-                      Future.delayed(Duration.zero, () async {
-                        if (widget.isMainWindow) {
-                          await windowManager.close();
-                        } else {
-                          await WindowController.fromWindowId(kWindowId!)
-                              .close();
-                        }
-                      });
-                    }
-                  },
+                  onTap: _closeWindow,
                   isClose: true,
                 )
             ],
@@ -1111,6 +1113,7 @@ class _TabState extends State<_Tab> with RestorationMixin {
               ? MyTheme.tabbar(context).selectedTabIconColor
               : MyTheme.tabbar(context).unSelectedTabIconColor,
         ).paddingOnly(right: 5));
+    final kiteSession = appName == 'DeskKite' && widget.tabType == DesktopTabType.remoteScreen;
     final labelWidget = Obx(() {
       return ConstrainedBox(
           constraints: BoxConstraints(maxWidth: widget.maxLabelWidth ?? 200),
@@ -1127,8 +1130,10 @@ class _TabState extends State<_Tab> with RestorationMixin {
               style: TextStyle(
                   fontSize: appName == 'DeskKite' ? 13 : null,
                   fontWeight: appName == 'DeskKite' ? FontWeight.w500 : null,
-                  color: isSelected
-                      ? MyTheme.tabbar(context).selectedTextColor
+                  color: kiteSession
+                      ? (Theme.of(context).brightness == Brightness.dark
+                          ? Colors.white70 : const Color(0xFF53575D))
+                      : isSelected ? MyTheme.tabbar(context).selectedTextColor
                       : MyTheme.tabbar(context).unSelectedTextColor),
               overflow: TextOverflow.ellipsis,
             ),
@@ -1222,7 +1227,8 @@ class _TabState extends State<_Tab> with RestorationMixin {
                                   tabSelected: isSelected,
                                   onClose: () => widget.onClose(),
                                 )))
-                          ])).paddingOnly(left: 10, right: 5),
+                          ]))
+                          .paddingOnly(left: 10, right: 5),
                   Offstage(
                     offstage: !showDivider,
                     child: VerticalDivider(

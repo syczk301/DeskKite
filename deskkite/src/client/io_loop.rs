@@ -235,8 +235,18 @@ impl<T: InvokeUiSession> Remote<T> {
                 } else {
                     stream_type
                 };
+                let route = match &peer {
+                    Stream::WebRTC(s) => s.route_ips().await,
+                    _ => (None, None),
+                };
+                let local_ip = route.0.or_else(|| client::session_ip(peer.local_addr())).unwrap_or_default();
+                let peer_ip = match &peer {
+                    Stream::WebRTC(_) => route.1,
+                    Stream::Tcp(socket) if direct => socket.4.and_then(client::session_ip),
+                    _ => None,
+                }.unwrap_or_default();
                 self.handler
-                    .set_connection_type(is_secured, direct, stream_type); // flutter -> connection_ready
+                    .set_connection_type(is_secured, direct, stream_type, &local_ip, &peer_ip); // flutter -> connection_ready
                 if !is_secured
                     && !crate::common::is_direct_ip_access(&self.handler.get_id())
                     && !client::confirm_insecure_connection(&self.handler, &mut self.receiver).await
@@ -415,7 +425,30 @@ impl<T: InvokeUiSession> Remote<T> {
                             } else {
                                 Some(self.video_format.clone())
                             };
+                            let mut displays = serde_json::Map::new();
+                            let mut host_displays = serde_json::Map::new();
+                            let route_diagnostics = if let Stream::WebRTC(s) = &peer {
+                                let (local, remote) = s.route_ips().await;
+                                Some(serde_json::json!({"local": local, "remote": remote,
+                                    "loss_tenths": s.probe_loss_tenths()}).to_string())
+                            } else { None };
+                            for (index, thread) in &self.video_threads {
+                                if let Some(sample) = *thread.diagnostics.read().unwrap() {
+                                    let key = index.to_string();
+                                    displays.insert(key.clone(), serde_json::json!({
+                                        "decoder": sample.decoder, "decode_ms": sample.elapsed_ms,
+                                    }));
+                                    if sample.encoder.is_some() || sample.capture.is_some() {
+                                        host_displays.insert(key, serde_json::json!({
+                                            "encoder": sample.encoder, "capture": sample.capture,
+                                        }));
+                                    }
+                                }
+                            }
                             self.handler.update_quality_status(QualityStatus {
+                                display_diagnostics: Some(serde_json::Value::Object(displays).to_string()),
+                                route_diagnostics,
+                                host_display_diagnostics: Some(serde_json::Value::Object(host_displays).to_string()),
                                 speed: Some(speed),
                                 fps,
                                 chroma,
@@ -1560,7 +1593,7 @@ impl<T: InvokeUiSession> Remote<T> {
         let custom_fps = self.handler.lc.read().unwrap().custom_fps.clone();
         let custom_fps = custom_fps.lock().unwrap().clone();
         let mut custom_fps = custom_fps.unwrap_or(30);
-        if custom_fps < 5 || custom_fps > 120 {
+        if custom_fps < 5 || custom_fps > client::MAX_CUSTOM_FPS as usize {
             custom_fps = 30;
         }
         let inactive_threshold = 15;
@@ -1716,7 +1749,8 @@ impl<T: InvokeUiSession> Remote<T> {
                     let Some(thread) = self.video_threads.get_mut(&display) else {
                         return true;
                     };
-                    if Self::contains_key_frame(&vf) {
+                    let vf = client::ReceivedVideoFrame { frame: vf, received: std::time::Instant::now() };
+                    if Self::contains_key_frame(&vf.frame) {
                         thread
                             .video_sender
                             .send(MediaData::VideoFrame(Box::new(vf)))
@@ -1759,6 +1793,14 @@ impl<T: InvokeUiSession> Remote<T> {
                     Some(login_response::Union::PeerInfo(pi)) => {
                         let peer_version = pi.version.clone();
                         let peer_platform = pi.platform.clone();
+                        if self.handler.is_default() {
+                            if let Stream::WebRTC(s) = &*peer {
+                                if serde_json::from_str::<serde_json::Value>(&pi.platform_additions)
+                                    .ok().and_then(|v| v["deskkite_loss_probe"].as_u64()) == Some(1) {
+                                    s.start_loss_probe();
+                                }
+                            }
+                        }
                         self.set_peer_info(&pi);
                         if self.handler.is_view_camera() {
                             if !self.check_view_camera_support(&peer_version, &peer_platform) {
@@ -2895,11 +2937,13 @@ impl<T: InvokeUiSession> Remote<T> {
         let decode_fps = Arc::new(RwLock::new(None));
         let frame_count = Arc::new(RwLock::new(0));
         let discard_queue = Arc::new(RwLock::new(false));
+        let diagnostics = Arc::new(RwLock::new(None));
         let video_thread = VideoThread {
             video_queue: video_queue.clone(),
             video_sender,
             decode_fps: decode_fps.clone(),
             frame_count: frame_count.clone(),
+            diagnostics: diagnostics.clone(),
             fps_control: Default::default(),
             discard_queue: discard_queue.clone(),
         };
@@ -2915,7 +2959,9 @@ impl<T: InvokeUiSession> Remote<T> {
             move |display: usize,
                   data: &mut scrap::ImageRgb,
                   _texture: *mut c_void,
-                  pixelbuffer: bool| {
+                  pixelbuffer: bool,
+                  sample: client::FrameDiagnostics| {
+                *diagnostics.write().unwrap() = Some(sample);
                 *frame_count.write().unwrap() += 1;
                 if pixelbuffer {
                     handler.on_rgba(display, data);
@@ -3146,10 +3192,11 @@ struct FpsControl {
 }
 
 struct VideoThread {
-    video_queue: Arc<RwLock<ArrayQueue<VideoFrame>>>,
+    video_queue: Arc<RwLock<ArrayQueue<client::ReceivedVideoFrame>>>,
     video_sender: MediaSender,
     decode_fps: Arc<RwLock<Option<usize>>>,
     frame_count: Arc<RwLock<usize>>,
+    diagnostics: Arc<RwLock<Option<client::FrameDiagnostics>>>,
     discard_queue: Arc<RwLock<bool>>,
     fps_control: FpsControl,
 }
@@ -3230,6 +3277,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn high_refresh_uses_the_capability_from_this_connection() {
+        let (mut remote, mut peer, mut far) = remote_and_peer().await;
+        {
+            let mut lc = remote.handler.lc.write().unwrap();
+            lc.direct = Some(true);
+            lc.get_config().options.insert("custom-fps".into(), "160".into());
+            lc.peer_info = Some(PeerInfo {
+                version: "1.5.4".into(),
+                ..Default::default()
+            });
+            assert_eq!(lc.restore_high_refresh_fps().unwrap().misc().option().custom_fps, 120);
+            lc.peer_info.as_mut().unwrap().platform_additions = r#"{"max_custom_fps":160}"#.into();
+            assert_eq!(lc.restore_high_refresh_fps().unwrap().misc().option().custom_fps, 160);
+        }
+        let (video_sender, _video_receiver) = std::sync::mpsc::channel();
+        remote.video_threads.insert(0, VideoThread {
+            video_queue: Arc::new(RwLock::new(ArrayQueue::new(client::VIDEO_QUEUE_SIZE))),
+            video_sender,
+            decode_fps: Arc::new(RwLock::new(Some(220))),
+            frame_count: Default::default(),
+            diagnostics: Default::default(),
+            discard_queue: Default::default(),
+            fps_control: Default::default(),
+        });
+        remote.fps_control(true, HashMap::from([(0, 160)]), &mut peer).await;
+        let bytes = timeout(1000, far.next()).await.unwrap().unwrap().unwrap();
+        assert_eq!(Message::parse_from_bytes(&bytes).unwrap().misc().option().custom_fps, 160);
+    }
+
+    #[tokio::test]
     async fn manual_fps_update_allows_the_same_automatic_limit_again() {
         let (mut remote, mut peer, mut far) = remote_and_peer().await;
         let (video_sender, _video_receiver) = std::sync::mpsc::channel();
@@ -3240,6 +3317,7 @@ mod tests {
                 video_sender,
                 decode_fps: Arc::new(RwLock::new(Some(23))),
                 frame_count: Default::default(),
+                diagnostics: Default::default(),
                 discard_queue: Default::default(),
                 fps_control: Default::default(),
             },

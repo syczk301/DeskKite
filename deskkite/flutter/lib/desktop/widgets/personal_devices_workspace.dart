@@ -4,6 +4,7 @@ import '../../common.dart';
 import '../../models/platform_model.dart';
 import '../../models/peer_model.dart';
 import '../pages/connection_page.dart';
+import '../pages/desktop_setting_page.dart' show DeskKiteRemotePreferences;
 import 'desklink_shell.dart';
 import 'deskkite_design.dart';
 
@@ -21,13 +22,17 @@ class PersonalDevice {
   }
 }
 
-enum _PersonalSection { devices, device, assistance, history }
+enum _PersonalSection { devices, device, assistance, history, settings }
 
 class PersonalDevicesWorkspace extends StatefulWidget {
   const PersonalDevicesWorkspace(
-      {super.key, required this.identity, this.onSettings});
+      {super.key,
+      required this.identity,
+      this.onSettings,
+      this.remoteActionsRestricted = false});
   final Widget identity;
   final VoidCallback? onSettings;
+  final bool remoteActionsRestricted;
   @override
   State<PersonalDevicesWorkspace> createState() =>
       _PersonalDevicesWorkspaceState();
@@ -133,6 +138,7 @@ class _PersonalDevicesWorkspaceState extends State<PersonalDevicesWorkspace> {
                         child: Text(existing == null ? '添加设备' : '保存修改'))
                   ],
                 )));
+    if (!mounted || (existing != null && widget.remoteActionsRestricted)) return;
     if (result != null) {
       final saved = await _save(existing == null
           ? [..._devices, result]
@@ -229,9 +235,13 @@ class _PersonalDevicesWorkspaceState extends State<PersonalDevicesWorkspace> {
                       subtitle: Text('ID  ${device.id}',
                           style: const TextStyle(fontSize: 12)),
                       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        PopupMenuButton<String>(
+                        if (!widget.remoteActionsRestricted)
+                          PopupMenuButton<String>(
                             tooltip: '设备操作',
                             onSelected: (value) async {
+                              if (!mounted || widget.remoteActionsRestricted) {
+                                return;
+                              }
                               if (value == 'edit') {
                                 await _addDevice(device);
                               } else {
@@ -273,7 +283,7 @@ class _PersonalDevicesWorkspaceState extends State<PersonalDevicesWorkspace> {
               padding: EdgeInsets.all(28),
               child: Center(child: Text('没有匹配的设备'))),
       ])),
-      const OnlineStatusWidget(),
+      OnlineStatusWidget(showActions: !widget.remoteActionsRestricted),
     ]);
   }
 
@@ -282,7 +292,23 @@ class _PersonalDevicesWorkspaceState extends State<PersonalDevicesWorkspace> {
     Widget content;
     if (_section == _PersonalSection.devices) {
       content = _overview();
-
+    } else if (_section == _PersonalSection.settings) {
+      content = widget.onSettings == null ? _overview() : const DeskKiteRemotePreferences();
+    } else if (widget.remoteActionsRestricted) {
+      final device = _section == _PersonalSection.device ? _selected : null;
+      final title = device?.name ??
+          (_section == _PersonalSection.history ? '连接记录' : '临时协助');
+      final instruction = switch (_section) {
+        _PersonalSection.history => '请在这台 Windows 电脑上查看连接记录。',
+        _PersonalSection.assistance => '请在这台 Windows 电脑上使用临时协助。',
+        _ => '请在这台 Windows 电脑上发起新的连接。',
+      };
+      content = Column(children: [
+        KitePageHeader(title,
+            subtitle: device == null ? null : '我的设备 · ID ${device.id}'),
+        Expanded(child: Center(child: Text(instruction))),
+        const OnlineStatusWidget(showActions: false),
+      ]);
     } else {
       final selected = _section == _PersonalSection.device ? _selected : null;
       content = ConnectionPage(
@@ -304,15 +330,21 @@ class _PersonalDevicesWorkspaceState extends State<PersonalDevicesWorkspace> {
       remoteLabel: '临时协助',
       recentLabel: '设备总览',
       settingsLabel: translate('Settings'),
+      settingsSelected: _section == _PersonalSection.settings,
       favoritesLabel: '连接记录',
       onRemote: () => setState(() => _section = _PersonalSection.assistance),
       onRecent: () => setState(() => _section = _PersonalSection.devices),
       onFavorites: () {
-        gFFI.peerTabModel.setCurrentTab(0);
+        if (!widget.remoteActionsRestricted) gFFI.peerTabModel.setCurrentTab(0);
         setState(() => _section = _PersonalSection.history);
       },
-      onSettings: widget.onSettings,
-      devices: Column(children: _devices.map(_deviceTile).toList()),
+      onSettings: widget.onSettings == null || !widget.remoteActionsRestricted
+          ? widget.onSettings
+          : () => setState(() => _section = _PersonalSection.settings),
+      devices: Material(
+        type: MaterialType.transparency,
+        child: Column(children: _devices.map(_deviceTile).toList()),
+      ),
     );
   }
 }

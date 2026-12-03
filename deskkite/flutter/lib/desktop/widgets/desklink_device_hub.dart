@@ -1,3 +1,4 @@
+import 'deskkite_design.dart' show kiteFontFamily;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'deskkite_design.dart';
@@ -232,9 +233,9 @@ class _DeviceCoverState extends State<_DeviceCover> {
         AnimatedPositioned(
           left: 12, right: 12, bottom: active ? 16 : 12,
           duration: duration, curve: Curves.easeOutCubic,
-          child: const ExcludeSemantics(child: Text('点击画面进入桌面',
+          child: ExcludeSemantics(child: Text('点击画面进入桌面',
             textAlign: TextAlign.center,
-            style: TextStyle(fontFamily: 'PingFang SC', fontSize: 13,
+            style: TextStyle(fontFamily: kiteFontFamily, fontSize: 13,
               fontWeight: FontWeight.w500, color: Colors.white,
               shadows: [Shadow(color: Colors.black87,
                 offset: Offset(0, 1), blurRadius: 4)]))),

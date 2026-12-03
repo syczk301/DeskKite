@@ -1,3 +1,4 @@
+import 'package:flutter_hbb/desktop/widgets/deskkite_quality.dart';
 import '../widgets/deskkite_windows_keymap.dart';
 import '../widgets/deskkite_design.dart';
 import 'dart:async';
@@ -257,6 +258,9 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
     return Obx(() {
       final videoConnBlock =
           _canBeBlocked.value && stateGlobal.videoConnCount > 0;
+      if (videoConnBlock && isWindows && appName == 'DeskKite' && !bind.isDisableSettings()) {
+        return DeskKiteRemotePreferences(onBack: DesktopTabPage.onBackHome);
+      }
       return Stack(children: [
         buildRemoteBlock(
           block: _block,
@@ -413,6 +417,178 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
 
 //#region pages
 
+enum _Preference { theme, language, viewStyle, imageQuality }
+
+class DeskKiteRemotePreferences extends StatelessWidget {
+  const DeskKiteRemotePreferences({super.key, this.onBack});
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+    KitePageHeader(translate('Settings'),
+        trailing: onBack == null ? null : IconButton(
+          tooltip: translate('Back'), icon: const Icon(Icons.arrow_back), onPressed: onBack)),
+    Expanded(child: ListView(padding: const EdgeInsets.only(bottom: 16), children: [
+      if (bind.mainGetBuildinOption(key: kOptionHideGeneralSetting) != 'Y') ...const [
+        _PreferenceCard(_Preference.theme),
+        _PreferenceCard(_Preference.language),
+      ],
+      if (!bind.isIncomingOnly()) ...const [
+        _PreferenceCard(_Preference.viewStyle),
+        _PreferenceCard(_Preference.imageQuality),
+      ],
+    ])),
+  ]);
+}
+
+class _PreferenceCard extends StatefulWidget {
+  const _PreferenceCard(this.preference);
+  final _Preference preference;
+
+  @override
+  State<_PreferenceCard> createState() => _PreferenceCardState();
+}
+
+class _PreferenceCardState extends State<_PreferenceCard> {
+  @override
+  Widget build(BuildContext context) => switch (widget.preference) {
+    _Preference.theme => theme(),
+    _Preference.language => _Card(title: 'Language', children: [language()]),
+    _Preference.viewStyle => viewStyle(context),
+    _Preference.imageQuality => imageQuality(context),
+  };
+
+  Widget theme() {
+    final current = MyTheme.getThemeModePreference().toShortString();
+    onChanged(String value) async {
+      await MyTheme.changeDarkMode(MyTheme.themeModeFromString(value));
+      if (mounted) setState(() {});
+    }
+
+    final isOptFixed = isOptionFixed(kCommConfKeyTheme);
+    return _Card(title: 'Theme', children: [
+      _Radio<String>(context,
+          value: 'light',
+          groupValue: current,
+          label: 'Light',
+          onChanged: isOptFixed ? null : onChanged),
+      _Radio<String>(context,
+          value: 'dark',
+          groupValue: current,
+          label: 'Dark',
+          onChanged: isOptFixed ? null : onChanged),
+      _Radio<String>(context,
+          value: 'system',
+          groupValue: current,
+          label: 'Follow System',
+          onChanged: isOptFixed ? null : onChanged),
+    ]);
+  }
+
+  Widget language() {
+    return futureBuilder(future: () async {
+      String langs = await bind.mainGetLangs();
+      return {'langs': langs};
+    }(), hasData: (res) {
+      Map<String, String> data = res as Map<String, String>;
+      List<dynamic> langsList = jsonDecode(data['langs']!);
+      Map<String, String> langsMap = {for (var v in langsList) v[0]: v[1]};
+      List<String> keys = langsMap.keys.toList();
+      List<String> values = langsMap.values.toList();
+      keys.insert(0, defaultOptionLang);
+      values.insert(0, translate('Default'));
+      String currentKey = bind.mainGetLocalOption(key: kCommConfKeyLang);
+      if (!keys.contains(currentKey)) {
+        currentKey = defaultOptionLang;
+      }
+      final isOptFixed = isOptionFixed(kCommConfKeyLang);
+      return ComboBox(
+        keys: keys,
+        values: values,
+        initialKey: currentKey,
+        onChanged: (key) async {
+          await bind.mainSetLocalOption(key: kCommConfKeyLang, value: key);
+          if (isWeb) reloadCurrentWindow();
+          if (!isWeb) reloadAllWindows();
+          if (!isWeb) bind.mainChangeLanguage(lang: key);
+        },
+        enabled: !isOptFixed,
+      ).marginOnly(left: _kContentHMargin);
+    });
+  }
+
+  Widget viewStyle(BuildContext context) {
+    final isOptFixed = isOptionFixed(kOptionViewStyle);
+    onChanged(String value) async {
+      await bind.mainSetUserDefaultOption(key: kOptionViewStyle, value: value);
+      if (mounted) setState(() {});
+    }
+
+    final groupValue = bind.mainGetUserDefaultOption(key: kOptionViewStyle);
+    return _Card(title: 'Default View Style', children: [
+      _Radio(context,
+          value: kRemoteViewStyleOriginal,
+          groupValue: groupValue,
+          label: 'Scale original',
+          onChanged: isOptFixed ? null : onChanged),
+      _Radio(context,
+          value: kRemoteViewStyleAdaptive,
+          groupValue: groupValue,
+          label: 'Scale adaptive',
+          onChanged: isOptFixed ? null : onChanged),
+    ]);
+  }
+
+  Widget imageQuality(BuildContext context) {
+    onChanged(String value) async {
+      await bind.mainSetUserDefaultOption(
+          key: kOptionImageQuality, value: value);
+      if (mounted) setState(() {});
+    }
+
+    final isOptFixed = isOptionFixed(kOptionImageQuality);
+    if (appName == 'DeskKite' && (isMacOS || isWindows)) {
+      final selected = deskKiteBitrate(bind.mainGetUserDefaultOption(key: deskKiteBitrateKey));
+      return _Card(title: 'Default Image Quality', children: [
+        for (final rate in deskKiteBitrates)
+          _Radio<int>(context, value: rate, groupValue: selected, label: '${rate}M',
+              onChanged: isOptFixed ? null : (value) async {
+                await bind.mainSetUserDefaultOption(key: deskKiteBitrateKey, value: '$value');
+                if (mounted) setState(() {});
+              }),
+      ]);
+    }
+    final groupValue = bind.mainGetUserDefaultOption(key: kOptionImageQuality);
+    return _Card(title: 'Default Image Quality', children: [
+      _Radio(context,
+          value: kRemoteImageQualityBest,
+          groupValue: groupValue,
+          label: 'Good image quality',
+          onChanged: isOptFixed ? null : onChanged),
+      _Radio(context,
+          value: kRemoteImageQualityBalanced,
+          groupValue: groupValue,
+          label: 'Balanced',
+          onChanged: isOptFixed ? null : onChanged),
+      _Radio(context,
+          value: kRemoteImageQualityLow,
+          groupValue: groupValue,
+          label: 'Optimize reaction time',
+          onChanged: isOptFixed ? null : onChanged),
+      _Radio(context,
+          value: kRemoteImageQualityCustom,
+          groupValue: groupValue,
+          label: 'Custom',
+          onChanged: isOptFixed ? null : onChanged),
+      Offstage(
+        offstage: groupValue != kRemoteImageQualityCustom,
+        child: customImageQualitySetting(),
+      )
+    ]);
+  }
+
+}
+
 class _General extends StatefulWidget {
   const _General({Key? key}) : super(key: key);
 
@@ -489,8 +665,8 @@ class _GeneralState extends State<_General> {
         if (appName == 'DeskKite' && !isWeb && !bind.isOutgoingOnly())
           localConnectionInfo(),
         if (!isWeb) service(),
-        theme(),
-        _Card(title: 'Language', children: [language()]),
+        const _PreferenceCard(_Preference.theme),
+        const _PreferenceCard(_Preference.language),
         if (!isWeb) hwcodec(),
         if (!isWeb) audio(context),
         if (!isWeb) record(context),
@@ -544,33 +720,6 @@ class _GeneralState extends State<_General> {
         ],
       ]);
     });
-  }
-
-  Widget theme() {
-    final current = MyTheme.getThemeModePreference().toShortString();
-    onChanged(String value) async {
-      await MyTheme.changeDarkMode(MyTheme.themeModeFromString(value));
-      setState(() {});
-    }
-
-    final isOptFixed = isOptionFixed(kCommConfKeyTheme);
-    return _Card(title: 'Theme', children: [
-      _Radio<String>(context,
-          value: 'light',
-          groupValue: current,
-          label: 'Light',
-          onChanged: isOptFixed ? null : onChanged),
-      _Radio<String>(context,
-          value: 'dark',
-          groupValue: current,
-          label: 'Dark',
-          onChanged: isOptFixed ? null : onChanged),
-      _Radio<String>(context,
-          value: 'system',
-          groupValue: current,
-          label: 'Follow System',
-          onChanged: isOptFixed ? null : onChanged),
-    ]);
   }
 
   Widget service() {
@@ -969,38 +1118,6 @@ class _GeneralState extends State<_General> {
             ],
           ).marginOnly(left: _kContentHMargin),
       ]);
-    });
-  }
-
-  Widget language() {
-    return futureBuilder(future: () async {
-      String langs = await bind.mainGetLangs();
-      return {'langs': langs};
-    }(), hasData: (res) {
-      Map<String, String> data = res as Map<String, String>;
-      List<dynamic> langsList = jsonDecode(data['langs']!);
-      Map<String, String> langsMap = {for (var v in langsList) v[0]: v[1]};
-      List<String> keys = langsMap.keys.toList();
-      List<String> values = langsMap.values.toList();
-      keys.insert(0, defaultOptionLang);
-      values.insert(0, translate('Default'));
-      String currentKey = bind.mainGetLocalOption(key: kCommConfKeyLang);
-      if (!keys.contains(currentKey)) {
-        currentKey = defaultOptionLang;
-      }
-      final isOptFixed = isOptionFixed(kCommConfKeyLang);
-      return ComboBox(
-        keys: keys,
-        values: values,
-        initialKey: currentKey,
-        onChanged: (key) async {
-          await bind.mainSetLocalOption(key: kCommConfKeyLang, value: key);
-          if (isWeb) reloadCurrentWindow();
-          if (!isWeb) reloadAllWindows();
-          if (!isWeb) bind.mainChangeLanguage(lang: key);
-        },
-        enabled: !isOptFixed,
-      ).marginOnly(left: _kContentHMargin);
     });
   }
 
@@ -2089,36 +2206,14 @@ class _DisplayState extends State<_Display> {
   Widget build(BuildContext context) {
     final scrollController = ScrollController();
     return ListView(controller: scrollController, children: [
-      viewStyle(context),
+      const _PreferenceCard(_Preference.viewStyle),
       scrollStyle(context),
-      imageQuality(context),
+      const _PreferenceCard(_Preference.imageQuality),
       codec(context),
       if (isDesktop) trackpadSpeed(context),
       if (!isWeb) privacyModeImpl(context),
       other(context),
     ]).marginOnly(bottom: _kListViewBottomMargin);
-  }
-
-  Widget viewStyle(BuildContext context) {
-    final isOptFixed = isOptionFixed(kOptionViewStyle);
-    onChanged(String value) async {
-      await bind.mainSetUserDefaultOption(key: kOptionViewStyle, value: value);
-      setState(() {});
-    }
-
-    final groupValue = bind.mainGetUserDefaultOption(key: kOptionViewStyle);
-    return _Card(title: 'Default View Style', children: [
-      _Radio(context,
-          value: kRemoteViewStyleOriginal,
-          groupValue: groupValue,
-          label: 'Scale original',
-          onChanged: isOptFixed ? null : onChanged),
-      _Radio(context,
-          value: kRemoteViewStyleAdaptive,
-          groupValue: groupValue,
-          label: 'Scale adaptive',
-          onChanged: isOptFixed ? null : onChanged),
-    ]);
   }
 
   Widget scrollStyle(BuildContext context) {
@@ -2165,43 +2260,6 @@ class _DisplayState extends State<_Display> {
                   : onEdgeScrollEdgeThicknessChanged,
             )),
       ],
-    ]);
-  }
-
-  Widget imageQuality(BuildContext context) {
-    onChanged(String value) async {
-      await bind.mainSetUserDefaultOption(
-          key: kOptionImageQuality, value: value);
-      setState(() {});
-    }
-
-    final isOptFixed = isOptionFixed(kOptionImageQuality);
-    final groupValue = bind.mainGetUserDefaultOption(key: kOptionImageQuality);
-    return _Card(title: 'Default Image Quality', children: [
-      _Radio(context,
-          value: kRemoteImageQualityBest,
-          groupValue: groupValue,
-          label: 'Good image quality',
-          onChanged: isOptFixed ? null : onChanged),
-      _Radio(context,
-          value: kRemoteImageQualityBalanced,
-          groupValue: groupValue,
-          label: 'Balanced',
-          onChanged: isOptFixed ? null : onChanged),
-      _Radio(context,
-          value: kRemoteImageQualityLow,
-          groupValue: groupValue,
-          label: 'Optimize reaction time',
-          onChanged: isOptFixed ? null : onChanged),
-      _Radio(context,
-          value: kRemoteImageQualityCustom,
-          groupValue: groupValue,
-          label: 'Custom',
-          onChanged: isOptFixed ? null : onChanged),
-      Offstage(
-        offstage: groupValue != kRemoteImageQualityCustom,
-        child: customImageQualitySetting(),
-      )
     ]);
   }
 

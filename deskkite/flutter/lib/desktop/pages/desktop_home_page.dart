@@ -62,18 +62,27 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     super.build(context);
     final isIncomingOnly = bind.isIncomingOnly();
     if (appName == 'DeskKite' && !isIncomingOnly && !bind.isOutgoingOnly()) {
-      return _buildBlock(
-          child: PersonalDevicesWorkspace(
-        identity: Column(children: [
-          buildPresetPasswordWarning(),
-          buildIDBoard(context),
-          buildPasswordBoard(context),
-          buildHelpCards(stateGlobal.updateUrl.value)
-        ]),
-        onSettings: bind.isDisableSettings()
-            ? null
-            : () => DesktopTabPage.onAddSetting(),
-      ));
+      final identity = Column(children: [
+        buildPresetPasswordWarning(),
+        buildIDBoard(context),
+        buildPasswordBoard(context),
+        buildHelpCards(stateGlobal.updateUrl.value)
+      ]);
+      Widget workspace({bool remoteActionsRestricted = false}) =>
+          PersonalDevicesWorkspace(
+            identity: identity,
+            remoteActionsRestricted: remoteActionsRestricted,
+            onSettings: bind.isDisableSettings()
+                ? null
+                : () => DesktopTabPage.onAddSetting(),
+          );
+      if (isWindows) {
+        return MouseRegion(
+          onEnter: (_) => shouldBeBlocked(_block, canBeBlocked),
+          child: Obx(() => workspace(remoteActionsRestricted: _block.value)),
+        );
+      }
+      return _buildBlock(child: workspace());
     }
 
     return _buildBlock(

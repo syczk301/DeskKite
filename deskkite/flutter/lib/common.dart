@@ -63,6 +63,7 @@ final isWebOnLinux = isWebOnLinux_;
 final isWebOnMacOs = isWebOnMacOS_;
 var isMobile = isAndroid || isIOS;
 var version = '';
+String? desktopSystemVersion;
 int androidVersion = 0;
 
 // Only used on Linux.
@@ -2958,6 +2959,10 @@ bool get kUseCompatibleUiMode =>
     isWindows &&
     const [WindowsTarget.w7].contains(windowsBuildNumber.windowsVersion);
 
+// Query the native brand after initEnv has initialized the desktop bridge.
+bool get useWindowsSystemTitleBar =>
+    isWindows && (kUseCompatibleUiMode || appName == 'DeskKite');
+
 bool get isWin10 => windowsBuildNumber.windowsVersion == WindowsTarget.w10;
 
 class ServerConfig {
@@ -4005,6 +4010,9 @@ setResizable(bool resizable) {
     stateGlobal.refreshResizeEdgeSize();
   } else {
     windowManager.setResizable(resizable);
+    if (useWindowsSystemTitleBar) {
+      windowManager.setMaximizable(resizable);
+    }
   }
 }
 
@@ -4143,7 +4151,7 @@ extension WorkaroundFreezeLinuxMint on Widget {
 
 // Don't use `extension` here, the border looks weird if using `extension` in my test.
 Widget workaroundWindowBorder(BuildContext context, Widget child) {
-  if (!isWin10) {
+  if (!isWin10 || useWindowsSystemTitleBar) {
     return child;
   }
 

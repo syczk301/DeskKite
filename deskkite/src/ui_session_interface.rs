@@ -1720,7 +1720,7 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn set_permission(&self, name: &str, value: bool);
     fn close_success(&self);
     fn update_quality_status(&self, qs: QualityStatus);
-    fn set_connection_type(&self, is_secured: bool, direct: bool, stream_type: &str);
+    fn set_connection_type(&self, is_secured: bool, direct: bool, stream_type: &str, local_ip: &str, peer_ip: &str);
     fn set_fingerprint(&self, fingerprint: String);
     fn job_error(&self, id: i32, err: String, file_num: i32);
     fn job_done(&self, id: i32, file_num: i32);
@@ -1867,6 +1867,13 @@ impl<T: InvokeUiSession> Interface for Session<T> {
         *self.last_audit_note.lock().unwrap() = String::new();
         // Save recent peers, then push event to flutter. So flutter can refresh peer page.
         self.lc.write().unwrap().handle_peer_info(&pi);
+        #[cfg(feature = "flutter")]
+        if self.is_default() {
+            let restored = self.lc.write().unwrap().restore_high_refresh_fps();
+            if let Some(msg) = restored {
+                self.send(Data::Message(msg));
+            }
+        }
         self.set_peer_info(&pi);
         if self.is_file_transfer() {
             self.close_success();

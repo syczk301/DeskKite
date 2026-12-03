@@ -2828,6 +2828,9 @@ struct ConnToken {
     session_id: u64,
 }
 
+const LEGACY_MAX_CUSTOM_FPS: i32 = 120;
+const MAX_CUSTOM_FPS: i32 = 160;
+
 /// Login config handler for [`Client`].
 #[derive(Default)]
 pub struct LoginConfigHandler {
@@ -3402,7 +3405,8 @@ impl LoginConfigHandler {
             #[cfg(feature = "flutter")]
             if let Some(custom_fps) = self.options.get("custom-fps") {
                 let mut custom_fps = custom_fps.parse().unwrap_or(30);
-                if !allow_more && custom_fps > 30 {
+                // The peer advertises high refresh support after login.
+                if custom_fps > LEGACY_MAX_CUSTOM_FPS || (!allow_more && custom_fps > 30) {
                     custom_fps = 30;
                 }
                 msg.custom_fps = custom_fps;
@@ -3590,6 +3594,35 @@ impl LoginConfigHandler {
         self.save_config(config);
     }
 
+    fn negotiated_custom_fps(&self, requested: i32) -> i32 {
+        if requested <= LEGACY_MAX_CUSTOM_FPS {
+            return requested;
+        }
+        let Some(peer) = self.peer_info.as_ref() else {
+            return 30;
+        };
+        if requested > MAX_CUSTOM_FPS
+            || get_version_number(&peer.version) < get_version_number("1.2.0")
+            || (self.direct != Some(true) && crate::using_public_server())
+        {
+            return 30;
+        }
+        let additions = serde_json::from_str::<serde_json::Value>(&peer.platform_additions).ok();
+        let maximum = additions.as_ref().and_then(|v| v["max_custom_fps"].as_i64());
+        if maximum.unwrap_or_default() >= i64::from(MAX_CUSTOM_FPS) {
+            requested
+        } else {
+            LEGACY_MAX_CUSTOM_FPS
+        }
+    }
+
+    #[cfg(feature = "flutter")]
+    pub fn restore_high_refresh_fps(&mut self) -> Option<Message> {
+        let requested = self.options.get("custom-fps")?.parse::<i32>().ok()?;
+        (LEGACY_MAX_CUSTOM_FPS < requested && requested <= MAX_CUSTOM_FPS)
+            .then(|| self.set_custom_fps(requested, false))
+    }
+
     /// Create a [`Message`] for saving custom fps.
     ///
     /// # Arguments
@@ -3597,9 +3630,10 @@ impl LoginConfigHandler {
     /// * `fps` - The given fps.
     /// * `save_config` - Save the config.
     pub fn set_custom_fps(&mut self, fps: i32, save_config: bool) -> Message {
+        let effective = self.negotiated_custom_fps(fps);
         let mut misc = Misc::new();
         misc.set_option(OptionMessage {
-            custom_fps: fps,
+            custom_fps: effective,
             ..Default::default()
         });
         let mut msg_out = Message::new();
@@ -3611,7 +3645,7 @@ impl LoginConfigHandler {
                 .insert("custom-fps".to_owned(), fps.to_string());
             self.save_config(config);
         }
-        *self.custom_fps.lock().unwrap() = Some(fps as _);
+        *self.custom_fps.lock().unwrap() = Some(effective as _);
         msg_out
     }
 
@@ -3977,10 +4011,15 @@ impl LoginConfigHandler {
     }
 }
 
+pub struct ReceivedVideoFrame {
+    pub frame: VideoFrame,
+    pub received: std::time::Instant,
+}
+
 /// Media data.
 pub enum MediaData {
     VideoQueue,
-    VideoFrame(Box<VideoFrame>),
+    VideoFrame(Box<ReceivedVideoFrame>),
     AudioFrame(Box<AudioFrame>),
     AudioFormat(AudioFormat),
     Reset,
@@ -3998,13 +4037,13 @@ pub fn start_video_thread<F, T>(
     session: Session<T>,
     display: usize,
     video_receiver: mpsc::Receiver<MediaData>,
-    video_queue: Arc<RwLock<ArrayQueue<VideoFrame>>>,
+    video_queue: Arc<RwLock<ArrayQueue<ReceivedVideoFrame>>>,
     fps: Arc<RwLock<Option<usize>>>,
     chroma: Arc<RwLock<Option<Chroma>>>,
     discard_queue: Arc<RwLock<bool>>,
     video_callback: F,
 ) where
-    F: 'static + FnMut(usize, &mut scrap::ImageRgb, *mut c_void, bool) + Send,
+    F: 'static + FnMut(usize, &mut scrap::ImageRgb, *mut c_void, bool, FrameDiagnostics) + Send,
     T: InvokeUiSession,
 {
     let mut video_callback = video_callback;
@@ -4043,6 +4082,19 @@ pub fn start_video_thread<F, T>(
                                 continue;
                             }
                         };
+                        let ReceivedVideoFrame { frame: vf, received } = vf;
+                        let capture = match vf.deskkite_capture.enum_value_or_default() {
+                            video_frame::CaptureBackend::DxgiCapture => Some("DXGI"),
+                            video_frame::CaptureBackend::GdiCapture => Some("GDI"),
+                            video_frame::CaptureBackend::MagnifierCapture => Some("Magnifier"),
+                            video_frame::CaptureBackend::QuartzCapture => Some("CGDisplayStream"),
+                            _ => None,
+                        };
+                        let encoder = match vf.deskkite_encoder.enum_value_or_default() {
+                            video_frame::EncodingBackend::HardwareEncoding => Some("hardware"),
+                            video_frame::EncodingBackend::SoftwareEncoding => Some("software"),
+                            _ => None,
+                        };
                         let display = vf.display as usize;
                         let start = std::time::Instant::now();
                         let format = CodecFormat::from(&vf);
@@ -4067,6 +4119,12 @@ pub fn start_video_thread<F, T>(
                                         &mut handler.rgb,
                                         handler.texture.texture,
                                         pixelbuffer,
+                                        FrameDiagnostics {
+                                            elapsed_ms: received.elapsed().as_millis() as u64,
+                                            decoder: handler.decoder.active_decoder_mode(),
+                                            capture,
+                                            encoder,
+                                        },
                                     );
 
                                     // chroma
