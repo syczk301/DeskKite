@@ -1,38 +1,76 @@
+<img src="deskkite/flutter/assets/desklink-icon.png" alt="" width="72" height="72">
+
 # DeskKite
 
-DeskKite 是基于 RustDesk 的 macOS 和 Windows 远程桌面客户端。可以保存常用设备，打开远程控制或只读观看会话。
+DeskKite 是一款基于 RustDesk 的远程桌面应用，支持 macOS 和 Windows。把自己的电脑添加到「我的设备」，以后点击设备封面就能连接桌面。只想看另一台电脑的画面时，可以选择「观看模式」，鼠标和键盘输入会留在本机。
 
-## 安装与更新
+## 下载与安装
 
-从 [最新发行版](https://github.com/syczk301/DeskKite/releases/latest) 下载对应平台的文件。发行页提供 SHA-256 校验值。
+| 平台 | 下载 1.5.4 · 2026-12-03 | 安装方法 |
+| --- | --- | --- |
+| Windows x64 | [EXE 安装包][win-setup] | 双击打开向导，选择安装目录。安装后从开始菜单启动，可在系统「设置 → 应用」中卸载。 |
+| Windows x64 免安装版 | [ZIP 压缩包][win-zip] | 完整解压到一个文件夹，双击其中的 `DeskKite.exe`，保留同目录的 DLL 和 `data` 文件夹。 |
+| macOS 12.3 及以上（Apple 芯片） | [DMG 安装包][mac-dmg] | 打开 DMG，将 DeskKite 拖入「应用程序」。 |
 
-- macOS（Apple 芯片，12.3 及以上）打开 DMG，把 DeskKite 拖入「应用程序」。本版采用 ad hoc 签名，未经 Apple 公证。
-- Windows x64 双击以 `-windows-x64-setup.exe` 结尾的安装包，在向导中选择安装目录。安装后可从开始菜单启动，在 Windows「设置 → 应用」中卸载。安装包未经代码签名。也可下载 ZIP，完整解压后运行 `DeskKite.exe`。
+此版本的 Windows 安装程序未做代码签名，macOS 应用采用 ad hoc 签名，未经 Apple 公证。下载后可用 [SHA-256 校验清单][checksums] 核对文件。更新请前往[最新发行页][latest]。
 
-本次发行沿用应用内版本号 1.5.4，以日期区分安装包。已安装旧版的用户可从发行页手动下载本次更新。
+## 第一次连接自己的电脑
+
+1. 在两台电脑上打开 DeskKite。在要被控制的电脑上，进入「设置」，从「本机连接信息」查看设备 ID。
+2. 在用来操作的电脑上，打开「我的设备 → 添加设备」，输入刚才的 ID。设备列表保存在当前电脑上。
+3. 选择这台设备，点击封面，并按提示完成连接验证。需要只读访问时，改点封面下方的「观看模式」。
+
+## 远控窗口
+
+- **切换显示器**　远端连接多台显示器时，点击窗口顶部对应的显示器即可切换。远端能读取到型号时，标签也会显示型号。
+- **调整画质和帧率**　在右侧「控制中心」调整画质，目标码率可选 8、15、20、30 Mbps。支持高刷的 Windows 被控端可选最高 160 FPS，实际帧率取决于屏幕内容、两端性能和网络。
+- **查看连接状态**　点击顶部的信号图标，可查看网络延时、帧率和带宽占用，便于判断当前画面的流畅程度。
 
 ## 从源码构建
 
-本仓库的 `deskkite/` 收录了相对于上游的全部 DeskKite 源码改动、图标和构建使用的 Flutter Rust Bridge 绑定。`prepare-source.sh` 从固定的 [RustDesk 提交](https://github.com/rustdesk/rustdesk/tree/b98ff0cec91e0eac6c0247306b2db14f51198c91) 和该提交的子模块还原完整源码，应用本仓库中的文件，在 macOS 上还会获取 Sparkle 2.10.1 官方 SDK 并验证 SHA-256。
+希望直接阅读本版全部代码，可以下载[完整源码包][source]。Git 仓库里的 `deskkite/` 保存了 DeskKite 对上游的修改。要在本地继续开发，可在 macOS 终端或 Windows Git Bash 中运行以下命令，还原脚本会创建一个新的 `DeskKite-source` 目录。
 
-在 Apple 芯片 Mac 上配置 Xcode、Rust 1.81、Flutter 3.44.9、CocoaPods 和 vcpkg，并按上游 macOS 构建流程安装原生依赖后运行以下命令。
-
-```sh
+```bash
+git clone https://github.com/syczk301/DeskKite.git
+cd DeskKite
 ./prepare-source.sh DeskKite-source
 cd DeskKite-source
+```
+
+脚本会检出[固定的 RustDesk 提交][upstream]和子模块，再应用 DeskKite 的代码、图标和 Flutter Rust Bridge 绑定。在 macOS 上，脚本还会下载 Sparkle 2.10.1 SDK 并校验 SHA-256。
+
+### macOS
+
+开发环境使用 Xcode、Rust 1.81、Flutter 3.44.9、CocoaPods 和 vcpkg。配置好原生依赖及 `VCPKG_ROOT` 后，在还原出的源码目录运行。
+
+```bash
 python3 build.py --flutter --hwcodec --unix-file-copy-paste --screencapturekit
 ```
 
-应用位于 `flutter/build/macos/Build/Products/Release/DeskKite.app`。发行者使用 macOS 钥匙串保存更新签名私钥。
+产物位于 `flutter/build/macos/Build/Products/Release/DeskKite.app`。
 
-Windows x64 可在 Git Bash 中运行同一源码准备脚本，再按上游 Windows Flutter 构建流程配置 Visual Studio C++、Flutter、Rust、LLVM 和 vcpkg。仓库包含 Windows 窗口、托盘和采集端改动，以及本版使用的 hwcodec 源码和 hbb_common 子模块改动。
+### Windows
 
-使用 Inno Setup 6.7.4 打包 Windows x64 时，将分发 ZIP 完整解压，在仓库根目录运行以下命令。将路径替换为包含 `DeskKite.exe` 的目录。
+配置 Visual Studio 的「使用 C++ 的桌面开发」工作负载、Flutter、Rust、Python、LLVM 和 vcpkg。安装 x64 原生依赖并设置 `VCPKG_ROOT` 后，在还原出的源码目录运行。
+
+```powershell
+python build.py --flutter --hwcodec --vram --skip-portable-pack
+```
+
+x64 客户端输出到 `flutter/build/windows/x64/runner/Release/`。制作可选安装目录的 EXE 时，使用 Inno Setup 6.7.4，在含有 `installer/` 的 Git 仓库根目录运行以下命令。将示例路径替换为包含 `DeskKite.exe`、DLL 和 `data` 的完整分发目录。
 
 ```powershell
 ISCC.exe "/DPayloadDir=D:\build\DeskKite" installer\windows.iss
 ```
 
-## 许可
+## 开源许可
 
-DeskKite 遵循 [GNU AGPL v3](LICENSE)。RustDesk 的版权归其原作者和贡献者所有。Sparkle 使用 [其随附许可](Sparkle-LICENSE)。
+DeskKite 基于 [RustDesk](https://github.com/rustdesk/rustdesk) 开发，采用 [GNU AGPL v3](LICENSE)。macOS 更新组件 Sparkle 使用[随附许可](Sparkle-LICENSE)。
+
+[latest]: https://github.com/syczk301/DeskKite/releases/latest
+[win-setup]: https://github.com/syczk301/DeskKite/releases/download/v1.5.4-20261203/DeskKite-1.5.4-20261203-windows-x64-setup.exe
+[win-zip]: https://github.com/syczk301/DeskKite/releases/download/v1.5.4-20261203/DeskKite-1.5.4-20261203-windows-x64.zip
+[mac-dmg]: https://github.com/syczk301/DeskKite/releases/download/v1.5.4-20261203/DeskKite-1.5.4-20261203-macOS-arm64.dmg
+[checksums]: https://github.com/syczk301/DeskKite/releases/download/v1.5.4-20261203/SHA256SUMS.txt
+[source]: https://github.com/syczk301/DeskKite/releases/download/v1.5.4-20261203/DeskKite-1.5.4-20261203-source.tar.gz
+[upstream]: https://github.com/rustdesk/rustdesk/tree/b98ff0cec91e0eac6c0247306b2db14f51198c91
