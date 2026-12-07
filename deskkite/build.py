@@ -966,6 +966,35 @@ def build_flutter_arch_manjaro(version, features):
     system2('HBB=`pwd`/.. FLUTTER=1 makepkg -f')
 
 
+def stage_windows_privacy(output):
+    import tempfile
+
+    revision = 'ecd8d6a139eee76845ea66423fb739af450fda90'
+    msbuild = shutil.which('MSBuild.exe')
+    if not msbuild:
+        vswhere = Path(os.environ['ProgramFiles(x86)']) / 'Microsoft Visual Studio/Installer/vswhere.exe'
+        msbuild = subprocess.check_output([
+            str(vswhere), '-latest', '-products', '*', '-requires',
+            'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+            '-find', r'MSBuild\Current\Bin\MSBuild.exe'
+        ], text=True).strip()
+    if not msbuild:
+        raise RuntimeError('DeskKite privacy mode requires Visual Studio 2022 C++ Build Tools')
+    with tempfile.TemporaryDirectory() as temp:
+        src = Path(temp)
+        subprocess.run(['git', 'init', '-q'], cwd=src, check=True)
+        subprocess.run(['git', 'fetch', '--depth=1',
+                        'https://github.com/rustdesk-org/RustDeskTempTopMostWindow.git',
+                        revision], cwd=src, check=True)
+        subprocess.run(['git', 'checkout', '-q', '--detach', revision], cwd=src, check=True)
+        subprocess.run([msbuild, 'WindowInjection/WindowInjection.vcxproj',
+                        '/p:Configuration=Release', '/p:Platform=x64',
+                        '/p:TargetVersion=Windows10', '/p:PlatformToolset=v143'],
+                       cwd=src, check=True)
+        shutil.copy2(src / 'WindowInjection/x64/Release/WindowInjection.dll', output)
+        shutil.copy2(src / 'LICENSE', Path(output) / 'WindowInjection.LICENSE.txt')
+
+
 def build_flutter_windows(version, features, skip_portable_pack):
     if not skip_cargo:
         system2(f'cargo build --locked --features {features} --lib --release')
@@ -977,6 +1006,8 @@ def build_flutter_windows(version, features, skip_portable_pack):
     os.chdir('..')
     shutil.copy2('target/release/deps/dylib_virtual_display.dll',
                  flutter_build_dir_2)
+    if win_arch == 'x64':
+        stage_windows_privacy(flutter_build_dir_2)
     if skip_portable_pack:
         return
     os.chdir('libs/portable')

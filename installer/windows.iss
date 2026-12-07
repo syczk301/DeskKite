@@ -2,8 +2,11 @@
 #ifndef PayloadDir
   #error Specify the directory containing DeskKite.exe with /DPayloadDir
 #endif
-#define ProductVersion "1.5.5"
-#define ReleaseDate "20261207"
+#if !FileExists(PayloadDir + "\WindowInjection.dll") || !FileExists(PayloadDir + "\WindowInjection.LICENSE.txt")
+  #error Missing Windows privacy component or license. Run the DeskKite x64 build before packaging.
+#endif
+#define ProductVersion "1.5.6"
+#define ReleaseDate "20261208"
 
 [Setup]
 AppId={{7C35EEC7-C449-41FC-9186-7C7134495A2D}

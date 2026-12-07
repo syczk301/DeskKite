@@ -1,9 +1,20 @@
+import 'package:flutter_hbb/models/model.dart' show FfiModel;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_hbb/desktop/widgets/deskkite_security.dart';
 
 void main() {
+  test('Privacy success uses the shield, errors still show a dialog', () {
+    for (final text in ['Enter privacy mode', 'Exit privacy mode']) {
+      expect(FfiModel.needsPrivacyDialog('custom-nocancel', text), isFalse);
+      expect(FfiModel.needsPrivacyDialog('custom-error', text), isTrue);
+    }
+    expect(FfiModel.needsPrivacyDialog('custom-error', 'Peer denied'), isTrue);
+    expect(FfiModel.needsPrivacyDialog('custom-error', 'Peer exit'), isTrue);
+    expect(FfiModel.needsPrivacyDialog('custom-nocancel', 'Other'), isTrue);
+  });
+
   for (final readOnly in [false, true]) {
     testWidgets('Shield opens session controls (read only: $readOnly)',
         (tester) async {

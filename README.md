@@ -6,7 +6,7 @@ DeskKite 是一款基于 RustDesk 的远程桌面应用，支持 macOS 和 Windo
 
 ## 下载与安装
 
-| 平台 | 下载 1.5.5 · 2026-12-07 | 安装方法 |
+| 平台 | 下载 1.5.6 · 2026-12-08 | 安装方法 |
 | --- | --- | --- |
 | Windows x64 | [EXE 安装包][win-setup] | 双击打开向导，选择安装目录。安装后从开始菜单启动，可在系统「设置 → 应用」中卸载。 |
 | Windows x64 免安装版 | [ZIP 压缩包][win-zip] | 完整解压到一个文件夹，双击其中的 `DeskKite.exe`，保留同目录的 DLL 和 `data` 文件夹。 |
@@ -63,6 +63,8 @@ python3 build.py --flutter --hwcodec --unix-file-copy-paste --screencapturekit
 python build.py --flutter --hwcodec --vram --skip-portable-pack
 ```
 
+Windows x64 构建会用 Git 拉取固定版本的 RustDeskTempTopMostWindow，并用 VS 2022 v143 编译防窥组件。请将 `WindowInjection.dll` 和 `WindowInjection.LICENSE.txt` 一同打入 ZIP 和安装包。
+
 x64 客户端输出到 `flutter/build/windows/x64/runner/Release/`。制作可选安装目录的 EXE 时，使用 Inno Setup 6.7.4，在含有 `installer/` 的 Git 仓库根目录运行以下命令。将示例路径替换为包含 `DeskKite.exe`、DLL 和 `data` 的完整分发目录。
 
 ```powershell
@@ -74,9 +76,9 @@ ISCC.exe "/DPayloadDir=D:\build\DeskKite" installer\windows.iss
 DeskKite 基于 [RustDesk](https://github.com/rustdesk/rustdesk) 开发，采用 [GNU AGPL v3](LICENSE)。macOS 更新组件 Sparkle 使用[随附许可](Sparkle-LICENSE)。
 
 [latest]: https://github.com/syczk301/DeskKite/releases/latest
-[win-setup]: https://github.com/syczk301/DeskKite/releases/download/v1.5.5-20261207/DeskKite-1.5.5-20261207-windows-x64-setup.exe
-[win-zip]: https://github.com/syczk301/DeskKite/releases/download/v1.5.5-20261207/DeskKite-1.5.5-20261207-windows-x64.zip
-[mac-dmg]: https://github.com/syczk301/DeskKite/releases/download/v1.5.5-20261207/DeskKite-1.5.5-20261207-macOS-arm64.dmg
-[checksums]: https://github.com/syczk301/DeskKite/releases/download/v1.5.5-20261207/SHA256SUMS.txt
-[source]: https://github.com/syczk301/DeskKite/releases/download/v1.5.5-20261207/DeskKite-1.5.5-20261207-source.tar.gz
+[win-setup]: https://github.com/syczk301/DeskKite/releases/download/v1.5.6-20261208/DeskKite-1.5.6-20261208-windows-x64-setup.exe
+[win-zip]: https://github.com/syczk301/DeskKite/releases/download/v1.5.6-20261208/DeskKite-1.5.6-20261208-windows-x64.zip
+[mac-dmg]: https://github.com/syczk301/DeskKite/releases/download/v1.5.6-20261208/DeskKite-1.5.6-20261208-macOS-arm64.dmg
+[checksums]: https://github.com/syczk301/DeskKite/releases/download/v1.5.6-20261208/SHA256SUMS.txt
+[source]: https://github.com/syczk301/DeskKite/releases/download/v1.5.6-20261208/DeskKite-1.5.6-20261208-source.tar.gz
 [upstream]: https://github.com/rustdesk/rustdesk/tree/b98ff0cec91e0eac6c0247306b2db14f51198c91
