@@ -1,6 +1,8 @@
 import 'package:flutter_hbb/desktop/widgets/deskkite_quality.dart';
 import '../widgets/deskkite_windows_keymap.dart';
 import '../widgets/deskkite_design.dart';
+import '../widgets/deskkite_account.dart';
+import '../widgets/deskkite_windows_update.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -822,14 +824,15 @@ class _GeneralState extends State<_General> {
             ),
           ),
       ],
-      if (!isWeb && !(isMacOS && appName == 'DeskKite') && !bind.isCustomClient())
+      if (!isWeb && !(isMacOS && appName == 'DeskKite') &&
+          ((isWindows && appName == 'DeskKite') || !bind.isCustomClient()))
         _OptionCheckBox(
           context,
           'Check for software update on startup',
           kOptionEnableCheckUpdate,
           isServer: false,
         ),
-      if (showAutoUpdate && !(isMacOS && appName == 'DeskKite'))
+      if (showAutoUpdate && !((isMacOS || isWindows) && appName == 'DeskKite'))
         _OptionCheckBox(
           context,
           'Auto update',
@@ -1207,6 +1210,65 @@ enum _AccessMode {
   view,
 }
 
+class DeskKiteSettingsLock extends ValueNotifier<bool> {
+  static const _key = 'deskkite-settings-unlocked-v1';
+  DeskKiteSettingsLock() : super(bind.mainGetLocalOption(key: _key) != 'Y');
+
+  Future<void> change(bool locked) async {
+    if (locked) value = true;
+    await bind.mainSetLocalOption(key: _key, value: locked ? '' : 'Y');
+    value = locked;
+  }
+}
+
+final _deskKiteLock = DeskKiteSettingsLock();
+
+mixin _RememberSettings<T extends StatefulWidget> on State<T> {
+  late bool locked;
+  late final bool remember;
+
+  @override
+  void initState() {
+    super.initState();
+    final installed = !isWeb && bind.mainIsInstalled();
+    remember = installed && appName == 'DeskKite';
+    locked = remember ? _deskKiteLock.value : installed;
+    if (remember) _deskKiteLock.addListener(_refreshLock);
+  }
+
+  void _refreshLock() => setState(() => locked = _deskKiteLock.value);
+
+  @override
+  void dispose() {
+    if (remember) _deskKiteLock.removeListener(_refreshLock);
+    super.dispose();
+  }
+
+  Widget settingsLock(String label) {
+    if (remember && !locked) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.only(left: _kCardLeftMargin, top: 8),
+          child: TextButton.icon(
+            icon: const Icon(Icons.lock_open_outlined, size: 17),
+            label: const Text('安全与网络已解锁 · 重新锁定'),
+            onPressed: () => _deskKiteLock.change(true),
+          ),
+        ),
+      );
+    }
+    return _lock(locked, label, () {
+      if (!mounted) return;
+      if (remember) {
+        _deskKiteLock.change(false);
+      } else {
+        setState(() => locked = false);
+      }
+    });
+  }
+}
+
 class _Safety extends StatefulWidget {
   const _Safety({Key? key}) : super(key: key);
 
@@ -1214,10 +1276,9 @@ class _Safety extends StatefulWidget {
   State<_Safety> createState() => _SafetyState();
 }
 
-class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
+class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin, _RememberSettings<_Safety> {
   @override
   bool get wantKeepAlive => true;
-  bool locked = bind.mainIsInstalled();
   final scrollController = ScrollController();
 
   @override
@@ -1227,10 +1288,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
         controller: scrollController,
         child: Column(
           children: [
-            _lock(locked, 'Unlock Security Settings', () {
-              locked = false;
-              setState(() => {});
-            }),
+            settingsLock('Unlock Security Settings'),
             preventMouseKeyBuilder(
               block: locked,
               child: Column(children: [
@@ -1964,7 +2022,9 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
     bool enabled = !locked;
     RxString unlockPin = bind.mainGetUnlockPin().obs;
     update() async {
-      unlockPin.value = bind.mainGetUnlockPin();
+      final next = bind.mainGetUnlockPin();
+      if (remember && next != unlockPin.value) await _deskKiteLock.change(true);
+      unlockPin.value = next;
     }
 
     onChanged(bool? checked) async {
@@ -2002,10 +2062,9 @@ class _Network extends StatefulWidget {
   State<_Network> createState() => _NetworkState();
 }
 
-class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
+class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin, _RememberSettings<_Network> {
   @override
   bool get wantKeepAlive => true;
-  bool locked = !isWeb && bind.mainIsInstalled();
 
   final scrollController = ScrollController();
 
@@ -2013,10 +2072,7 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
   Widget build(BuildContext context) {
     super.build(context);
     return ListView(controller: scrollController, children: [
-      _lock(locked, 'Unlock Network Settings', () {
-        locked = false;
-        setState(() => {});
-      }),
+      settingsLock('Unlock Network Settings'),
       preventMouseKeyBuilder(
         block: locked,
         child: Column(children: [
@@ -2423,7 +2479,10 @@ class _AccountState extends State<_Account> {
     return ListView(
       controller: scrollController,
       children: [
-        _Card(title: 'Account', children: [accountAction(), useInfo()]),
+        if (appName == 'DeskKite')
+          const Padding(padding: EdgeInsets.all(20), child: DeskKiteAccountPanel())
+        else
+          _Card(title: 'Account', children: [accountAction(), useInfo()]),
       ],
     ).marginOnly(bottom: _kListViewBottomMargin);
   }
@@ -2741,6 +2800,12 @@ class _AboutState extends State<_About> {
             SelectableText('${translate('Version')}: $version'), const SizedBox(height: 8),
             SelectableText('${translate('Build Date')}: $buildDate'), const SizedBox(height: 8),
             SelectableText('${translate('ID')}: $myId'),
+            if (isWindows)
+              TextButton.icon(
+                onPressed: () => showDeskKiteUpdate(context, version, buildDate),
+                icon: const Icon(Icons.system_update_alt),
+                label: const Text('检查更新…'),
+              ),
             if (isMacOS)
               TextButton.icon(
                 onPressed: () => kMacOSPermChannel.invokeMethod<void>('checkDeskKiteUpdates'),

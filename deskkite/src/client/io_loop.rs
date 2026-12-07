@@ -2398,6 +2398,22 @@ impl<T: InvokeUiSession> Remote<T> {
                             );
                         }
                     }
+                    Some(misc::Union::DeskkiteWallpaper(data)) => {
+                        use hbb_common::sodiumoxide::crypto::sealedbox;
+                        if self.handler.is_default() && data.len() <= 256 * 1024 + sealedbox::SEALBYTES {
+                            let key = self.handler.lc.write().unwrap().wallpaper_key.take();
+                            if let Some((pk, sk)) = key {
+                                if let Ok(jpeg) = sealedbox::open(&data, &pk, &sk) {
+                                    self.handler.set_platform_additions(
+                                        &serde_json::json!({"deskkite_wallpaper": crate::encode64(&jpeg)}).to_string());
+                                }
+                            }
+                        }
+                    }
+                    Some(misc::Union::DeskkiteOutputMute(state @ 2..=4)) => {
+                        self.handler.set_platform_additions(
+                            &format!(r#"{{"deskkite_output_state":{}}}"#, state));
+                    }
                     Some(misc::Union::CloseReason(c)) => {
                         self.sent_close_reason = true; // The controlled end will close, no need to send close reason
                         self.handler.msgbox("error", "Connection Error", &c, "");

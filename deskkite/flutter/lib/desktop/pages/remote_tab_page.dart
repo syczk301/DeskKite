@@ -2,6 +2,9 @@ import 'dart:convert';
 import '../widgets/deskkite_windows_session_style.dart';
 import '../widgets/deskkite_monitor_strip.dart';
 import '../widgets/deskkite_link_status.dart';
+import '../widgets/deskkite_security.dart';
+import '../../common/widgets/toolbar.dart' show toolbarPrivacyMode;
+import '../../models/model.dart' show FFI;
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -194,8 +197,20 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
                 Tooltip(
                   message: '$msgConn\n$msgFingerprint',
                   child: appName == 'DeskKite'
-                      ? Padding(padding: const EdgeInsets.only(left: 8),
-                          child: DeskKiteSecurityBadge(secure: secure, direct: direct))
+                      ? Padding(padding: const EdgeInsets.only(left: 3),
+                          child: DeskKiteSecurityButton(
+                            key: ValueKey(key),
+                            child: DeskKiteSecurityBadge(secure: secure, direct: direct),
+                            panel: (_) {
+                              final page = tabController.state.value.tabs
+                                  .firstWhereOrNull((tab) => tab.key == key)?.page;
+                              if (page is! RemotePage || !ConnectionTypeState.find(key).isValid()) {
+                                return const SizedBox.shrink();
+                              }
+                              return _SessionSecurity(ffi: page.ffi, id: key,
+                                  watchOnly: page.watchOnly);
+                            },
+                          ))
                       : SvgPicture.asset(
                           'assets/${connectionType.secure.value}${connectionType.direct.value}.svg',
                           width: themeConf.iconSize,
@@ -764,4 +779,99 @@ class _DeskKiteSessionControlCenter extends StatelessWidget {
       child: DeskKiteControlCenter(key: ValueKey(page.id), id: page.id,
         ffi: page.ffi, state: page.toolbarState));
   });
+}
+
+class _SessionSecurity extends StatefulWidget {
+  const _SessionSecurity({required this.ffi, required this.id, required this.watchOnly});
+  final FFI ffi;
+  final String id;
+  final bool watchOnly;
+
+  @override
+  State<_SessionSecurity> createState() => _SessionSecurityState();
+}
+
+class _SessionSecurityState extends State<_SessionSecurity> {
+  Timer? timeout;
+  bool failed = false;
+  FFI get ffi => widget.ffi;
+  bool get readOnly => widget.watchOnly || ffi.ffiModel.viewOnly;
+  bool get canMute => !readOnly && ffi.ffiModel.keyboard &&
+      ffi.ffiModel.permissions['audio'] != false &&
+      ffi.ffiModel.pi.platformAdditions['deskkite_output_mute'] == 1;
+
+  @override
+  void initState() {
+    super.initState();
+    if (canMute) sendMute('query');
+  }
+
+  void sendMute(String action) {
+    if (!canMute) return;
+    final info = ffi.ffiModel.pi.platformAdditions;
+    info.remove('deskkite_output_state');
+    failed = false;
+    timeout?.cancel();
+    timeout = Timer(const Duration(seconds: 4), () {
+      if (mounted && info['deskkite_output_state'] == null) {
+        setState(() => failed = true);
+      }
+    });
+    bind.sessionToggleOption(sessionId: ffi.sessionId, value: 'deskkite-output-$action');
+  }
+
+  @override
+  void dispose() {
+    timeout?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: ffi.ffiModel,
+    builder: (context, _) => Obx(() {
+      final model = ffi.ffiModel;
+      final pi = model.pi;
+      final privacy = PrivacyModeState.find(widget.id);
+      final active = privacy.value.isNotEmpty;
+      final supported = (pi.features.privacyMode && model.keyboard) || active;
+      final entries = toolbarPrivacyMode(privacy, context, widget.id, ffi);
+      if (!supported) entries.clear();
+      final implementations = pi.platformAdditions[kPlatformAdditionsSupportedPrivacyModeImpl];
+      final modes = List.generate(entries.length, (i) {
+        final key = implementations is List && i < implementations.length
+            ? implementations[i][0] : '';
+        if (key == 'privacy_mode_impl_virtual_display') return '虚拟显示器';
+        return pi.platform == kPeerPlatformMacOS ? '隐私黑屏' : '隐私屏保';
+      });
+      final index = entries.indexWhere((e) => e.value);
+      final canLock = !readOnly && model.keyboard && !model.isPeerAndroid;
+      const option = 'lock-after-session-end';
+      bool lockValue() => bind.sessionGetToggleOptionSync(sessionId: ffi.sessionId, arg: option);
+      final status = pi.platformAdditions['deskkite_output_state'];
+      final muted = canMute && (status == 2 || status == 3) ? status == 2 : null;
+      final hint = readOnly ? '观看模式只读' : !canMute ? '对端不支持或未授权'
+          : status == 4 ? '音频设备不可用' : muted != null ? (muted ? '已静音' : '未静音')
+          : failed ? '超时，请重新打开' : '正在读取…';
+      return DeskKiteSecurityPanel(
+        protected: active, readOnly: readOnly, modes: modes, selected: index + 1,
+        onMode: entries.any((e) => e.onChanged != null) && !readOnly ? (value) {
+          if (readOnly) return;
+          if (value == 0) {
+            if (index >= 0) entries[index].onChanged?.call(false);
+          } else {
+            entries[value - 1].onChanged?.call(true);
+          }
+        } : null,
+        muted: muted, muteHint: hint,
+        onMute: muted == null ? null : (value) => setState(() => sendMute(value ? 'mute' : 'unmute')),
+        locked: canLock && lockValue(),
+        onLock: !canLock ? null : (value) async {
+          if (readOnly || !model.keyboard || lockValue() == value) return;
+          await bind.sessionToggleOption(sessionId: ffi.sessionId, value: option);
+          if (mounted) setState(() {});
+        },
+      );
+    }),
+  );
 }

@@ -15,6 +15,12 @@ class _StoredDevices extends Fake implements RustdeskImpl {
       : '';
 
   @override
+  String mainGetLoginDeviceInfo({dynamic hint}) => '{"name":"Home Mac"}';
+
+  @override
+  Future<String> mainGetMyId({dynamic hint}) async => '123000003';
+
+  @override
   String mainGetAppNameSync({dynamic hint}) => 'DeskKite';
 
   @override
@@ -69,6 +75,21 @@ Future<void> _openRestrictedWorkspace(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('overview counts and finds this computer without a self connection',
+      (tester) async {
+    await _openRestrictedWorkspace(tester);
+    expect(find.text('电脑  3'), findsOneWidget);
+    expect(find.text('Home Mac'), findsOneWidget);
+    expect(find.text('本机'), findsOneWidget);
+    expect(find.textContaining('123000003'), findsNothing);
+    final tile = find.ancestor(of: find.text('Home Mac'), matching: find.byType(ListTile));
+    expect(tester.widget<ListTile>(tile).onTap, isNull);
+    await tester.enterText(find.byType(TextField), '本机');
+    await tester.pump();
+    expect(find.text('Home Mac'), findsOneWidget);
+    expect(find.text('ID  123000001'), findsNothing);
+  });
+
   testWidgets(
       'restricted overview filters devices and allows cancelling an add',
       (tester) async {

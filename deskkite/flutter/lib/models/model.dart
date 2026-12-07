@@ -1,4 +1,5 @@
 import 'package:flutter_hbb/desktop/widgets/deskkite_quality.dart';
+import '../desktop/widgets/deskkite_wallpaper.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -1817,6 +1818,22 @@ class FfiModel with ChangeNotifier {
     } else {
       try {
         final updateJson = json.decode(updateData) as Map<String, dynamic>;
+        if (updateJson.containsKey('deskkite_wallpaper')) {
+          final encoded = updateJson['deskkite_wallpaper'];
+          if ((isMacOS || isWindows) && encoded is String &&
+              _pi.platformAdditions['deskkite_wallpaper_preview'] == 1 &&
+              DeskKiteWallpaper.eligible(peerId,
+                  bind.mainGetLocalOption(key: DeskKiteWallpaper.devicesKey),
+                  bind.mainGetLocalOption(key: DeskKiteWallpaper.accountKey))) {
+            await DeskKiteWallpaper.store(peerId, encoded);
+          }
+          return;
+        }
+        if (updateJson.containsKey('deskkite_output_state')) {
+          _pi.platformAdditions['deskkite_output_state'] = updateJson['deskkite_output_state'];
+          notifyListeners();
+          return;
+        }
         for (final key in updateJson.keys) {
           _pi.platformAdditions[key] = updateJson[key];
         }

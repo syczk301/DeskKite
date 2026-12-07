@@ -6,15 +6,21 @@ DeskKite 是一款基于 RustDesk 的远程桌面应用，支持 macOS 和 Windo
 
 ## 下载与安装
 
-| 平台 | 下载 1.5.4 · 2026-12-03 | 安装方法 |
+| 平台 | 下载 1.5.5 · 2026-12-07 | 安装方法 |
 | --- | --- | --- |
 | Windows x64 | [EXE 安装包][win-setup] | 双击打开向导，选择安装目录。安装后从开始菜单启动，可在系统「设置 → 应用」中卸载。 |
 | Windows x64 免安装版 | [ZIP 压缩包][win-zip] | 完整解压到一个文件夹，双击其中的 `DeskKite.exe`，保留同目录的 DLL 和 `data` 文件夹。 |
 | macOS 12.3 及以上（Apple 芯片） | [DMG 安装包][mac-dmg] | 打开 DMG，将 DeskKite 拖入「应用程序」。 |
 
-此版本的 Windows 安装程序未做代码签名，macOS 应用采用 ad hoc 签名，未经 Apple 公证。下载后可用 [SHA-256 校验清单][checksums] 核对文件。更新请前往[最新发行页][latest]。
+此版本的 Windows 安装程序未做代码签名，macOS 应用采用 ad hoc 签名，未经 Apple 公证。下载后可用 [SHA-256 校验清单][checksums] 核对文件。两端均可从「设置 → 关于 → 检查更新」获取新版，也可以访问[最新发行页][latest]。Windows 下载后会核对 SHA-256，再由你启动安装向导。升级前请结束远控会话，使用系统服务的电脑请选择管理员安装并沿用原目录。
 
-## 第一次连接自己的电脑
+## 同账号设备
+
+此版本预置 DeskKite 的私有服务器配置，注册需要邀请码。登录同一账号后，「设备总览」会显示本机和同步设备。点击同步设备封面即可通过短时、一次性的连接凭证验证身份。被控端的手动确认、双重验证及系统登录要求仍然有效。手动添加的设备只保存在本机。
+
+登录和同步会向账号服务发送设备 ID、名称、系统类型和安装标识。直连失败时可能通过中继传输加密数据。请仅在信任该服务时使用账号功能。发行包不包含个人登录状态或邀请码。
+
+## 手动连接自己的电脑
 
 1. 在两台电脑上打开 DeskKite。在要被控制的电脑上，进入「设置」，从「本机连接信息」查看设备 ID。
 2. 在用来操作的电脑上，打开「我的设备 → 添加设备」，输入刚才的 ID。设备列表保存在当前电脑上。
@@ -68,9 +74,9 @@ ISCC.exe "/DPayloadDir=D:\build\DeskKite" installer\windows.iss
 DeskKite 基于 [RustDesk](https://github.com/rustdesk/rustdesk) 开发，采用 [GNU AGPL v3](LICENSE)。macOS 更新组件 Sparkle 使用[随附许可](Sparkle-LICENSE)。
 
 [latest]: https://github.com/syczk301/DeskKite/releases/latest
-[win-setup]: https://github.com/syczk301/DeskKite/releases/download/v1.5.4-20261203/DeskKite-1.5.4-20261203-windows-x64-setup.exe
-[win-zip]: https://github.com/syczk301/DeskKite/releases/download/v1.5.4-20261203/DeskKite-1.5.4-20261203-windows-x64.zip
-[mac-dmg]: https://github.com/syczk301/DeskKite/releases/download/v1.5.4-20261203/DeskKite-1.5.4-20261203-macOS-arm64.dmg
-[checksums]: https://github.com/syczk301/DeskKite/releases/download/v1.5.4-20261203/SHA256SUMS.txt
-[source]: https://github.com/syczk301/DeskKite/releases/download/v1.5.4-20261203/DeskKite-1.5.4-20261203-source.tar.gz
+[win-setup]: https://github.com/syczk301/DeskKite/releases/download/v1.5.5-20261207/DeskKite-1.5.5-20261207-windows-x64-setup.exe
+[win-zip]: https://github.com/syczk301/DeskKite/releases/download/v1.5.5-20261207/DeskKite-1.5.5-20261207-windows-x64.zip
+[mac-dmg]: https://github.com/syczk301/DeskKite/releases/download/v1.5.5-20261207/DeskKite-1.5.5-20261207-macOS-arm64.dmg
+[checksums]: https://github.com/syczk301/DeskKite/releases/download/v1.5.5-20261207/SHA256SUMS.txt
+[source]: https://github.com/syczk301/DeskKite/releases/download/v1.5.5-20261207/DeskKite-1.5.5-20261207-source.tar.gz
 [upstream]: https://github.com/rustdesk/rustdesk/tree/b98ff0cec91e0eac6c0247306b2db14f51198c91

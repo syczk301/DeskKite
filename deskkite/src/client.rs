@@ -2842,6 +2842,9 @@ pub struct LoginConfigHandler {
     pub remember: bool,
     login_method: login_method::LoginMethod,
     watch_only_session: bool,
+    account_desktop: bool,
+    wallpaper_key: Option<(hbb_common::sodiumoxide::crypto::box_::PublicKey,
+                           hbb_common::sodiumoxide::crypto::box_::SecretKey)>,
     config: PeerConfig,
     pub port_forward: (String, i32),
     /// This login's `multiplex`, filled with `port_forward` under the turn
@@ -2961,7 +2964,8 @@ impl LoginConfigHandler {
         self.id = id;
         self.conn_type = conn_type;
         self.watch_only_session = login_method == "deskkite-watch";
-        let login_method = if self.watch_only_session { "" } else { login_method };
+        self.account_desktop = login_method == "deskkite-account";
+        let login_method = if self.watch_only_session || self.account_desktop { "" } else { login_method };
         self.login_method = Default::default();
         if !login_method.is_empty() && !self.set_login_method(login_method) {
             log::warn!("Failed to initialize login method: {}", login_method);
@@ -3210,6 +3214,28 @@ impl LoginConfigHandler {
     // `toggle_option()` is only called in a session.
     // Custom client advanced settings will not effect this function.
     pub fn toggle_option(&mut self, name: String) -> Option<Message> {
+        if name == "deskkite-wallpaper" {
+            let mut misc = Misc::new();
+            let pair = hbb_common::sodiumoxide::crypto::box_::gen_keypair();
+            misc.set_deskkite_wallpaper_request(pair.0.as_ref().to_vec().into());
+            self.wallpaper_key = Some(pair);
+            let mut msg = Message::new();
+            msg.set_misc(misc);
+            return Some(msg);
+        }
+        if name.starts_with("deskkite-output-") {
+            if self.watch_only_session || self.config.view_only.v { return None; }
+            let mut misc = Misc::new();
+            misc.set_deskkite_output_mute(match name.as_str() {
+                "deskkite-output-query" => 1,
+                "deskkite-output-mute" => 2,
+                "deskkite-output-unmute" => 3,
+                _ => return None,
+            });
+            let mut msg = Message::new();
+            msg.set_misc(misc);
+            return Some(msg);
+        }
         if self.watch_only_session && name == "view-only" { return None; }
         let mut option = OptionMessage::default();
         let mut config = self.load_config();
@@ -4754,6 +4780,21 @@ pub async fn handle_hash(
             msg.set_misc(misc);
             allow_err!(peer.send(&msg).await);
             return false;
+        }
+    }
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if peer.is_secured() && password_preset.is_empty() {
+        let target = {
+            let state = lc.read().unwrap();
+            (state.account_desktop && state.conn_type == ConnType::DEFAULT_CONN
+                && !state.skips_saved_password() && state.other_server.is_none())
+                .then(|| state.id.clone())
+        };
+        if let Some(id) = target {
+            if let Some(ticket) = crate::deskkite_auth::issue(&id, &hash.challenge).await {
+                return send_login(lc.clone(), String::new(), String::new(), ticket, trust, peer)
+                    .await.is_ok();
+            }
         }
     }
     // last password

@@ -76,6 +76,8 @@ use crate::virtual_display_manager;
 pub type Sender = mpsc::UnboundedSender<(Instant, Arc<Message>)>;
 
 mod trusted_devices;
+#[cfg(any(target_os = "macos", windows))]
+mod wallpaper;
 
 const FAILURE_IDX_ID_WHITELIST: usize = 2;
 // How long a rejection counts, so also how long a blocked address stays blocked. Longer
@@ -388,6 +390,8 @@ pub struct Connection {
     control_permissions: Option<ControlPermissions>,
     last_test_delay: Option<Instant>,
     network_delay: u32,
+    #[cfg(any(target_os = "macos", windows))]
+    wallpaper: wallpaper::Preview,
     lock_after_session_end: bool,
     show_remote_cursor: bool,
     // by peer
@@ -543,9 +547,12 @@ impl Connection {
         let _raii_control_permissions_id =
             raii::ControlPermissionsID::new(id, &control_permissions);
         let salt = Config::get_effective_permanent_password_salt();
+        let challenge = Config::get_auto_password(6);
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        let challenge = crate::deskkite_auth::challenge(challenge);
         let hash = Hash {
             salt,
-            challenge: Config::get_auto_password(6),
+            challenge,
             ..Default::default()
         };
         let (tx_from_cm_holder, mut rx_from_cm) = mpsc::unbounded_channel::<ipc::Data>();
@@ -603,6 +610,8 @@ impl Connection {
             control_permissions,
             last_test_delay: None,
             network_delay: 0,
+            #[cfg(any(target_os = "macos", windows))]
+            wallpaper: Default::default(),
             lock_after_session_end: false,
             show_remote_cursor: false,
             follow_remote_cursor: false,
@@ -2034,6 +2043,10 @@ impl Connection {
 
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         if self.is_remote() {
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            platform_additions.insert("deskkite_output_mute".into(), json!(1));
+            #[cfg(any(target_os = "macos", windows))]
+            platform_additions.insert("deskkite_wallpaper_preview".into(), json!(1));
             if let Stream::WebRTC(s) = &self.stream {
                 s.enable_loss_echo();
                 platform_additions.insert("deskkite_loss_probe".into(), json!(1));
@@ -3101,7 +3114,13 @@ impl Connection {
                 if !res {
                     return true;
                 }
-                if !self.validate_password(allow_logon_screen_password) {
+                #[cfg(any(target_os = "macos", target_os = "windows"))]
+                let account_verified = self.is_remote() && self.lr.union.is_none()
+                    && self.stream.is_secured() && lr.username == Config::get_id()
+                    && crate::deskkite_auth::redeem(&lr.my_id, &self.hash.challenge, &lr.password).await;
+                #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+                let account_verified = false;
+                if !account_verified && !self.validate_password(allow_logon_screen_password) {
                     self.update_failure_with_scope(failure, false, 0, FailureScope::Default);
                     self.check_update_temporary_password(false);
                     self.send_login_error(crate::client::LOGIN_MSG_PASSWORD_WRONG)
@@ -3959,6 +3978,27 @@ impl Connection {
                         self.send_to_cm(ipc::Data::ChatMessage { text: c.text });
                         self.chat_unanswered = true;
                         self.update_auto_disconnect_timer();
+                    }
+                    #[cfg(any(target_os = "windows", target_os = "macos"))]
+                    Some(misc::Union::DeskkiteWallpaperRequest(key)) => {
+                        if self.is_authed_remote_conn() && self.keyboard {
+                            if let Some(pk) = hbb_common::sodiumoxide::crypto::box_::PublicKey::from_slice(&key) {
+                                self.wallpaper.refresh(self.inner.clone(), pk);
+                            }
+                        }
+                    }
+                    #[cfg(any(target_os = "macos", windows))]
+                    Some(misc::Union::DeskkiteOutputMute(request @ 1..=3)) => {
+                        if self.is_authed_remote_conn() {
+                            let state = if self.peer_keyboard_enabled() && self.audio {
+                                output_mute::request(self.inner.id(), request)
+                            } else { 4 };
+                            let mut reply = Misc::new();
+                            reply.set_deskkite_output_mute(state);
+                            let mut msg = Message::new();
+                            msg.set_misc(reply);
+                            allow_err!(self.stream.send(&msg).await);
+                        }
                     }
                     Some(misc::Union::Option(o)) => {
                         if self.authed_conn_type() == Some(AuthConnType::Remote) {
@@ -6798,8 +6838,45 @@ impl Default for PortableState {
     }
 }
 
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod output_mute {
+    // One controlling session owns a temporary change. Restore only the
+    // same endpoint and only when its state still matches our last write.
+    static OWNER: std::sync::Mutex<Option<(i32, u64, i32)>> = std::sync::Mutex::new(None);
+    extern "C" {
+        fn DeskKiteOutputMute(request: i32, device: *mut u64) -> i32;
+    }
+
+    pub(super) fn request(id: i32, request: i32) -> i32 {
+        let mut owner = OWNER.lock().unwrap();
+        let mut device = 0;
+        let before = unsafe { DeskKiteOutputMute(1, &mut device) };
+        if before == 4 || request == 1 || request == before { return before; }
+        if let Some((session, endpoint, _)) = *owner {
+            if session != id || device != endpoint { return 4; }
+        }
+        let actual = unsafe { DeskKiteOutputMute(request, &mut device) };
+        if actual == request {
+            *owner = if owner.is_some() { None } else { Some((id, device, before)) };
+        }
+        actual
+    }
+
+    pub(super) fn restore(id: i32) {
+        let mut owner = OWNER.lock().unwrap();
+        if let Some((session, mut endpoint, initial)) = *owner {
+            if session == id {
+                *owner = None;
+                unsafe { DeskKiteOutputMute(initial, &mut endpoint); }
+            }
+        }
+    }
+}
+
 impl Drop for Connection {
     fn drop(&mut self) {
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        output_mute::restore(self.inner.id());
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         self.release_pressed_modifiers();
 

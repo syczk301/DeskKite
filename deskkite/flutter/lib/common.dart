@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'desktop/widgets/deskkite_windows_update.dart';
+
 import 'package:back_button_interceptor/back_button_interceptor.dart';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/foundation.dart';
@@ -4116,6 +4118,15 @@ void earlyAssert() {
 }
 
 void checkUpdate() {
+  if (!isWeb && isWindows && appName == 'DeskKite') {
+    Timer(const Duration(seconds: 8), () async {
+      if (mainGetLocalBoolOptionSync(kOptionEnableCheckUpdate)) {
+        await checkDeskKiteOnStartup(globalKey, await bind.mainGetVersion(),
+            await bind.mainGetBuildDate());
+      }
+    });
+    return;
+  }
   if (isMacOS && appName == 'DeskKite') {
     kMacOSPermChannel.invokeMethod<void>('startDeskKiteUpdater');
     return;

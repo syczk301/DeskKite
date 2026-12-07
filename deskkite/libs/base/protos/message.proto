@@ -887,6 +887,10 @@ message Misc {
     // is rebuilt, and held again, the next time it is shown, before any connection names it
     // by id again, so the shape just selected is always there to give.
     uint64 request_cursor_data = 39;
+    // Query = 1, muted = 2, audible = 3, unavailable = 4 (reply only).
+    int32 deskkite_output_mute = 40;
+    bytes deskkite_wallpaper_request = 41; // ephemeral recipient public key
+    bytes deskkite_wallpaper = 42; // sealed 1200x480 JPEG thumbnail
   }
 }
 

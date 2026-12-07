@@ -1,4 +1,4 @@
-import 'deskkite_design.dart' show kiteFontFamily;
+import 'deskkite_wallpaper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'deskkite_design.dart';
@@ -125,7 +125,7 @@ class DeskLinkDeviceHub extends StatelessWidget {
                                 border: Border.all(
                                     color: Theme.of(context).dividerColor)),
                             child: Column(children: [
-                              _DeviceCover(onConnect: onConnect),
+                              _DeviceCover(deviceId: deviceId, onConnect: onConnect),
                               SizedBox(
                                   width: double.infinity,
                                   child: ColoredBox(
@@ -206,7 +206,8 @@ class DeskLinkDeviceHub extends StatelessWidget {
 }
 
 class _DeviceCover extends StatefulWidget {
-  const _DeviceCover({required this.onConnect});
+  const _DeviceCover({required this.deviceId, required this.onConnect});
+  final String deviceId;
   final VoidCallback onConnect;
 
   @override
@@ -227,8 +228,7 @@ class _DeviceCoverState extends State<_DeviceCover> {
           scale: active ? 1.035 : 1,
           duration: duration,
           curve: Curves.easeOutCubic,
-          child: Image.asset('assets/device-hub-background.png',
-            fit: BoxFit.cover, excludeFromSemantics: true),
+          child: DeviceWallpaper(key: ValueKey(widget.deviceId), id: widget.deviceId),
         ),
         AnimatedPositioned(
           left: 12, right: 12, bottom: active ? 16 : 12,

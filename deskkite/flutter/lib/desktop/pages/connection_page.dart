@@ -409,6 +409,9 @@ class _ConnectionPageState extends State<ConnectionPage>
       bool isTcpTunneling = false}) {
     var id = _idController.id;
     connect(context, id,
+        loginMethod: widget.personalDevice && widget.targetPeer?.id == id &&
+                !isFileTransfer && !isViewCamera && !isTerminal && !isTcpTunneling
+            ? 'deskkite-account' : '',
         isFileTransfer: isFileTransfer,
         isViewCamera: isViewCamera,
         isTerminal: isTerminal,

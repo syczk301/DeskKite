@@ -1148,3 +1148,70 @@ static bool InitXpsPrint()
 
 #pragma warning(pop)
 }
+
+#include <mmdeviceapi.h>
+#include <endpointvolume.h>
+#include <wrl/client.h>
+extern "C" int DeskKiteOutputMute(int request, uint64_t *endpoint) {
+    using Microsoft::WRL::ComPtr;
+    HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    if (FAILED(init) && init != RPC_E_CHANGED_MODE) return 4;
+    struct Cleanup { HRESULT hr; ~Cleanup() { if (SUCCEEDED(hr)) CoUninitialize(); } } cleanup{init};
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    ComPtr<IMMDevice> device;
+    ComPtr<IAudioEndpointVolume> volume;
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+            IID_PPV_ARGS(&enumerator))) ||
+        FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, &device)) ||
+        FAILED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr,
+            reinterpret_cast<void **>(volume.GetAddressOf())))) return 4;
+    LPWSTR name = nullptr;
+    if (FAILED(device->GetId(&name))) return 4;
+    uint64_t key = 14695981039346656037ULL;
+    for (auto p = name; *p; ++p) key = (key ^ *p) * 1099511628211ULL;
+    CoTaskMemFree(name);
+    if (*endpoint && *endpoint != key) return 4;
+    *endpoint = key;
+    if (request != 1 && FAILED(volume->SetMute(request == 2, nullptr))) return 4;
+    BOOL muted = FALSE;
+    if (FAILED(volume->GetMute(&muted))) return 4;
+    return muted ? 2 : 3;
+}
+
+// The service runs as SYSTEM in the interactive session. Open only the
+// signed-in user's wallpaper cache, with that user's file access rights.
+extern "C" size_t DeskKiteWallpaper(uint8_t *output, size_t capacity, uint64_t *stamp) {
+    DWORD session = 0;
+    HANDLE token = nullptr;
+    if (!ProcessIdToSessionId(GetCurrentProcessId(), &session) || !session) return 0;
+    if (IsUserAnAdmin()) {
+        if (!WTSQueryUserToken(session, &token)) return 0;
+        if (!ImpersonateLoggedOnUser(token)) { CloseHandle(token); return 0; }
+    }
+    struct Cleanup {
+        HANDLE token;
+        ~Cleanup() { if (token) { RevertToSelf(); CloseHandle(token); } }
+    } cleanup{token};
+    PWSTR folder = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, token, &folder))) return 0;
+    std::wstring path(folder);
+    CoTaskMemFree(folder);
+    if (path.size() < 3 || path[1] != L':' || GetDriveTypeW(path.substr(0,3).c_str()) != DRIVE_FIXED)
+        return 0;
+    path += L"\\Microsoft\\Windows\\Themes\\TranscodedWallpaper";
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE |
+        FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return 0;
+    BY_HANDLE_FILE_INFORMATION info{};
+    DWORD count = 0;
+    if (GetFileInformationByHandle(file, &info) && !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+        && !info.nFileSizeHigh && info.nFileSizeLow <= capacity) {
+        uint64_t version = ((uint64_t)info.ftLastWriteTime.dwHighDateTime << 32)
+            | info.ftLastWriteTime.dwLowDateTime;
+        if (version != *stamp && ReadFile(file, output, info.nFileSizeLow, &count, nullptr)
+            && count == info.nFileSizeLow) *stamp = version;
+        else count = 0;
+    }
+    CloseHandle(file);
+    return count;
+}

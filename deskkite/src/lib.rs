@@ -13,6 +13,8 @@ pub use platform::{
 mod server;
 #[cfg(not(any(target_os = "ios")))]
 pub use self::server::*;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod deskkite_auth;
 mod client;
 mod lan;
 #[cfg(not(any(target_os = "ios")))]

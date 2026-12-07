@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../widgets/deskkite_wallpaper.dart';
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
@@ -136,6 +137,18 @@ class _RemotePageState extends State<RemotePage>
   bool _waylandKeyboardModeNormalizing = false;
 
   SessionID get sessionId => _ffi.sessionId;
+  Timer? _wallpaperTimer;
+
+  void _refreshWallpaper() {
+    if (!mounted || _ffi.ffiModel.pi.platformAdditions['deskkite_wallpaper_preview'] != 1) {
+      return;
+    }
+    if (DeskKiteWallpaper.eligible(widget.id,
+        bind.mainGetLocalOption(key: DeskKiteWallpaper.devicesKey),
+        bind.mainGetLocalOption(key: DeskKiteWallpaper.accountKey))) {
+      bind.sessionToggleOption(sessionId: sessionId, value: 'deskkite-wallpaper');
+    }
+  }
 
   _RemotePageState(String id) {
     _initStates(id);
@@ -161,6 +174,11 @@ class _RemotePageState extends State<RemotePage>
     }
     Get.put<FFI>(_ffi, tag: widget.id);
     _ffi.imageModel.addCallbackOnFirstImage((String peerId) {
+      if (mounted && (isMacOS || isWindows) && appName == 'DeskKite') {
+        _refreshWallpaper();
+        _wallpaperTimer?.cancel();
+        _wallpaperTimer = Timer.periodic(const Duration(seconds: 30), (_) => _refreshWallpaper());
+      }
       _ffi.canvasModel.activateLocalCursor();
       showKBLayoutTypeChooserIfNeeded(
           _ffi.ffiModel.pi.platform, _ffi.dialogManager);
@@ -653,6 +671,7 @@ class _RemotePageState extends State<RemotePage>
 
   @override
   Future<void> dispose() async {
+    _wallpaperTimer?.cancel();
     final closeSession = closeSessionOnDispose.remove(widget.id) ?? true;
 
     // https://github.com/flutter/flutter/issues/64935

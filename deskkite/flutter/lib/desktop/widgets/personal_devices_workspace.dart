@@ -6,7 +6,9 @@ import '../../models/peer_model.dart';
 import '../pages/connection_page.dart';
 import '../pages/desktop_setting_page.dart' show DeskKiteRemotePreferences;
 import 'desklink_shell.dart';
+import 'deskkite_wallpaper.dart';
 import 'deskkite_design.dart';
+import 'deskkite_account.dart';
 
 class PersonalDevice {
   const PersonalDevice({required this.id, required this.name});
@@ -39,8 +41,47 @@ class PersonalDevicesWorkspace extends StatefulWidget {
 }
 
 class _PersonalDevicesWorkspaceState extends State<PersonalDevicesWorkspace> {
-  static const _storageKey = 'personal-devices-v1';
-  List<PersonalDevice> _devices = [];
+  static const _storageKey = DeskKiteWallpaper.devicesKey;
+  List<PersonalDevice> _manual = [];
+  final _account = DeskKiteAccount.instance;
+  String _localName = '当前电脑';
+  String _initialId = '';
+  String get _localId => _account.localId.isNotEmpty ? _account.localId : _initialId;
+
+  Future<void> _readLocalDevice() async {
+    try {
+      final info = jsonDecode(bind.mainGetLoginDeviceInfo());
+      final name = (info['name'] as String?)?.trim();
+      if (name != null && name.isNotEmpty) _localName = name;
+      final id = await bind.mainGetMyId();
+      if (mounted) setState(() => _initialId = id.replaceAll(' ', ''));
+    } catch (_) {
+      // The account sync will provide the ID if the local service is still starting.
+    }
+  }
+
+  List<PersonalDevice> get _devices => [
+    for (final p in _account.peers)
+      if (p['id'] != _localId && !_manual.any((d) => d.id == p['id']))
+        PersonalDevice(id: p['id'], name: p['name']),
+    ..._manual.where((d) => d.id != _localId),
+  ];
+
+  void _accountChanged() {
+    if (!mounted) return;
+    setState(() {
+      if (_selected != null && !_devices.any((d) => d.id == _selected!.id)) {
+        _selected = null;
+        _section = _PersonalSection.devices;
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _account.removeListener(_accountChanged);
+    super.dispose();
+  }
   PersonalDevice? _selected;
   var _section = _PersonalSection.devices;
   bool _loadFailed = false;
@@ -54,8 +95,11 @@ class _PersonalDevicesWorkspaceState extends State<PersonalDevicesWorkspace> {
   @override
   void initState() {
     super.initState();
+    _account.addListener(_accountChanged);
+    _readLocalDevice();
+    if (!widget.remoteActionsRestricted) _account.start();
     try {
-      _devices =
+      _manual =
           PersonalDevice.decode(bind.mainGetLocalOption(key: _storageKey));
     } catch (e) {
       _loadFailed = true;
@@ -70,7 +114,11 @@ class _PersonalDevicesWorkspaceState extends State<PersonalDevicesWorkspace> {
       if (bind.mainGetLocalOption(key: _storageKey) != value)
         throw StateError('save not confirmed');
       if (!mounted) return false;
-      setState(() => _devices = devices);
+      final removed = _manual.where((old) => !devices.any((e) => e.id == old.id));
+      for (final old in removed) {
+        DeskKiteWallpaper.forget(old.id);
+      }
+      setState(() => _manual = devices);
       return true;
     } catch (e) {
       if (mounted) showToast('设备列表保存失败，请重试');
@@ -141,8 +189,8 @@ class _PersonalDevicesWorkspaceState extends State<PersonalDevicesWorkspace> {
     if (!mounted || (existing != null && widget.remoteActionsRestricted)) return;
     if (result != null) {
       final saved = await _save(existing == null
-          ? [..._devices, result]
-          : _devices.map((e) => e.id == existing.id ? result : e).toList());
+          ? [..._manual, result]
+          : _manual.map((e) => e.id == existing.id ? result : e).toList());
       if (saved && mounted && _selected?.id == existing?.id)
         setState(() => _selected = result);
     }
@@ -168,9 +216,14 @@ class _PersonalDevicesWorkspaceState extends State<PersonalDevicesWorkspace> {
               })));
 
   Widget _overview() {
-    final visible = _devices
+    final remote = _devices;
+    final local = PersonalDevice(id: _localId, name: _localName);
+    final all = [local, ...remote];
+    final visible = all
         .where((e) =>
-            '${e.name} ${e.id}'.toLowerCase().contains(_query.toLowerCase()))
+            (identical(e, local)
+                ? '本机 ${e.name} ${widget.remoteActionsRestricted ? '' : e.id}'
+                : '${e.name} ${e.id}').toLowerCase().contains(_query.trim().toLowerCase()))
         .toList();
     return Column(children: [
       KitePageHeader('我的设备',
@@ -180,34 +233,14 @@ class _PersonalDevicesWorkspaceState extends State<PersonalDevicesWorkspace> {
               label: const Text('添加设备'))),
       Expanded(
           child: ListView(padding: const EdgeInsets.all(28), children: [
-        KitePanel(
-            padding: const EdgeInsets.all(16),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Icon(Icons.info_outline, color: kiteBlue, size: 21),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                    const Text('让自己的电脑随时在身边',
-                        style: TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w500)),
-                    const SizedBox(height: 6),
-                    Text('添加另一台电脑的设备 ID，即可从这里访问桌面、文件和终端。设备列表保存在本机。',
-                        style: TextStyle(
-                            fontSize: 13,
-                            height: 1.6,
-                            color: Theme.of(context).hintColor)),
-                  ])),
-            ])),
+        DeskKiteAccountPanel(restricted: widget.remoteActionsRestricted),
         const SizedBox(height: 24),
         Row(children: [
           Expanded(
-              child: Text('电脑  ${_devices.length}',
+              child: Text('电脑  ${all.length}',
                   style: const TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w500))),
-          if (_devices.isNotEmpty)
-            SizedBox(
+          SizedBox(
                 width: 190,
                 child: TextField(
                     onChanged: (value) => setState(() => _query = value),
@@ -232,10 +265,23 @@ class _PersonalDevicesWorkspaceState extends State<PersonalDevicesWorkspace> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 15)),
-                      subtitle: Text('ID  ${device.id}',
+                      subtitle: Text(identical(device, local) &&
+                              (widget.remoteActionsRestricted || device.id.isEmpty)
+                          ? '当前使用的电脑' : 'ID  ${device.id}',
                           style: const TextStyle(fontSize: 12)),
                       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        if (!widget.remoteActionsRestricted)
+                        if (identical(device, local))
+                          Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                  color: kiteBlue.withOpacity(.10),
+                                  borderRadius: BorderRadius.circular(7)),
+                              child: const Text('本机', style: TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.w500, color: kiteBlue)))
+                        else if (!_manual.any((d) => d.id == device.id))
+                          Text(_account.peers.firstWhere((p) => p['id'] == device.id)['online'] == true
+                              ? '账号同步中' : '上次登录', style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor))
+                        else if (!widget.remoteActionsRestricted)
                           PopupMenuButton<String>(
                             tooltip: '设备操作',
                             onSelected: (value) async {
@@ -245,7 +291,7 @@ class _PersonalDevicesWorkspaceState extends State<PersonalDevicesWorkspace> {
                               if (value == 'edit') {
                                 await _addDevice(device);
                               } else {
-                                await _save(_devices
+                                await _save(_manual
                                     .where((e) => e.id != device.id)
                                     .toList());
                               }
@@ -256,10 +302,11 @@ class _PersonalDevicesWorkspaceState extends State<PersonalDevicesWorkspace> {
                                   PopupMenuItem(
                                       value: 'remove', child: Text('从我的设备移除'))
                                 ]),
-                        const Icon(Icons.chevron_right, size: 20),
+                        if (!identical(device, local))
+                          const Icon(Icons.chevron_right, size: 20),
                       ]),
-                      onTap: () => _openDevice(device)))),
-        if (_devices.isEmpty && !_loadFailed)
+                      onTap: identical(device, local) ? null : () => _openDevice(device)))),
+        if (remote.isEmpty && !_loadFailed && _query.trim().isEmpty)
           Padding(
               padding: const EdgeInsets.symmetric(vertical: 32),
               child: Column(children: [
@@ -278,7 +325,7 @@ class _PersonalDevicesWorkspaceState extends State<PersonalDevicesWorkspace> {
                     icon: const Icon(Icons.add, size: 17),
                     label: const Text('添加我的电脑')),
               ])),
-        if (_devices.isNotEmpty && visible.isEmpty)
+        if (visible.isEmpty)
           const Padding(
               padding: EdgeInsets.all(28),
               child: Center(child: Text('没有匹配的设备'))),
