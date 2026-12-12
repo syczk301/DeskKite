@@ -1,0 +1,4 @@
+<resources>
+    <string name="phone_input_title">DeskKite 指定应用控制</string>
+    <string name="phone_input_description">允许本次共享中指定的电脑点击你选定的应用，并在普通文本框内输入。停止共享即结束本次控制。</string>
+</resources>

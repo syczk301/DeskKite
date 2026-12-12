@@ -1,0 +1,16 @@
+[package]
+name="dk-core"
+version.workspace=true
+edition.workspace=true
+license.workspace=true
+[dependencies]
+serde.workspace=true
+serde_json.workspace=true
+dk-network={path="../network"}
+dk-account={path="../account"}
+dk-session={path="../session"}
+dk-platform={path="../platform"}
+[lib]
+crate-type=["rlib","cdylib"]
+[target.'cfg(target_os="android")'.dependencies]
+jni="0.21"

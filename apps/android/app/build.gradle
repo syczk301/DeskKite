@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+android {
+    namespace 'dev.deskkite.preview'
+    compileSdk 35
+    defaultConfig {
+        testInstrumentationRunner "dev.deskkite.preview.Smoke"
+        applicationId 'dev.deskkite.client'
+        minSdk 28
+        targetSdk 35
+        versionCode 20004
+        versionName '2.0.0'
+        ndk { abiFilters "arm64-v8a" }
+    }
+    buildTypes {
+        release { debuggable false }
+        debug { applicationIdSuffix '.debug' }
+        playbackQa {
+            initWith debug
+            applicationIdSuffix '.playbackqa'
+            matchingFallbacks = ['debug']
+        }
+    }
+    buildFeatures { compose true; aidl true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget='17' }
+}
+dependencies {
+    implementation 'androidx.activity:activity-compose:1.9.2'
+    implementation 'androidx.compose.ui:ui-android:1.7.0'
+    implementation 'androidx.compose.foundation:foundation-android:1.7.0'
+    implementation 'androidx.compose.material3:material3-android:1.3.0'
+}
+
+configurations.configureEach {
+    resolutionStrategy.eachDependency { dep ->
+        def name=dep.requested.name
+        if (dep.requested.group=='androidx.core' && name in ['core','core-ktx']) dep.useVersion('1.13.1')
+        if (dep.requested.group=='androidx.lifecycle') {
+            if (name=='lifecycle-common') name+='-jvm'
+            if (name in ['lifecycle-runtime','lifecycle-runtime-compose','lifecycle-runtime-ktx','lifecycle-viewmodel']) name+='-android'
+            dep.useTarget("androidx.lifecycle:${name}:2.8.6")
+        }
+        if (dep.requested.group=='androidx.annotation' && name=='annotation')
+            dep.useTarget('androidx.annotation:annotation-jvm:1.8.0')
+        if (name=='material-icons-core') dep.useTarget('androidx.compose.material:material-icons-core-android:1.7.0')
+    }
+}
